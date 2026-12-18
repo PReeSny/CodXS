@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/iamcc30/codexm/internal/appserver"
+	"github.com/PReeSny/codxs/internal/appserver"
 )
 
 func TestManagedRemoteSubcommandClassification(t *testing.T) {

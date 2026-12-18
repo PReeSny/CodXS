@@ -254,3 +254,44 @@ func mustReadFile(t *testing.T, path string) string {
 	}
 	return string(data)
 }
+
+func TestStoreWriteIsolation(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, "config.toml")
+	put := func(p, s string) {
+		if err := os.WriteFile(p, []byte(s), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(p, want string) {
+		if b, e := os.ReadFile(p); e != nil || string(b) != want {
+			t.Fatal("local content changed")
+		}
+	}
+	put(path+".tmp", "sentinel")
+	original := "model='local'\n"
+	put(path, original)
+	for _, bad := range []string{"[", "model='other'"} {
+		if replaceStores(path, []byte(original), bad, "file") == nil {
+			t.Fatal("invalid replacement accepted")
+		}
+		check(path, original)
+	}
+	done := make(chan error, 8)
+	for range cap(done) {
+		go func() { done <- EnsureMCPOAuthCredentialStore(home) }()
+	}
+	for range cap(done) {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(path+".tmp", "sentinel")
+	b, err := os.ReadFile(path)
+	if err != nil || !strings.HasPrefix(string(b), original) || strings.Count(string(b), "mcp_oauth_credentials_store") != 1 {
+		t.Fatal("concurrent migration")
+	}
+	if matches, _ := filepath.Glob(filepath.Join(home, ".credentials-*.tmp")); len(matches) != 0 {
+		t.Fatal("temporary files left behind")
+	}
+}

@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/iamcc30/codexm/internal/config"
-	"github.com/iamcc30/codexm/internal/session"
+	"github.com/PReeSny/codxs/internal/config"
+	"github.com/PReeSny/codxs/internal/session"
 )
 
 const defaultSnapshotCacheTTL = 5 * time.Second

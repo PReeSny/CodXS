@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,23 +10,37 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/iamcc30/codexm/internal/appserver"
-	"github.com/iamcc30/codexm/internal/codex"
-	"github.com/iamcc30/codexm/internal/config"
-	"github.com/iamcc30/codexm/internal/session"
+	"github.com/PReeSny/codxs/internal/appserver"
+	"github.com/PReeSny/codxs/internal/codex"
+	"github.com/PReeSny/codxs/internal/config"
+	"github.com/PReeSny/codxs/internal/session"
+	"github.com/PReeSny/codxs/internal/tui"
 )
 
 func (a *App) cmdRun(args []string) int {
+	// Record only a fixed stage for the TUI. Native diagnostics may contain
+	// registration names, arguments and local paths.
+	a.reason = "directory"
 	before, passthrough := splitDoubleDash(args)
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(a.Err)
+	var id string
+	var byID bool
+	fs.Func("id", "exact workspace registration ID", func(value string) error {
+		if byID || value == "" {
+			return errors.New("provide a single non-empty workspace ID")
+		}
+		id, byID = value, true
+		return nil
+	})
 	project := fs.String("project", "", "working directory used for profile resolution and Codex")
 	unmanaged := fs.Bool("unmanaged", false, "run Codex directly without the managed app-server")
+	noSharing := fs.Bool("no-sharing", false, "skip automatic MCP and skill sharing for this run only")
 	if err := fs.Parse(before); err != nil {
 		return 2
 	}
-	if fs.NArg() > 1 {
-		fmt.Fprintln(a.Err, "usage: codexm run [--project PATH] [PROFILE] -- [CODEX_ARGS...]")
+	if fs.NArg() > 1 || byID && fs.NArg() != 0 {
+		fmt.Fprintln(a.Err, "usage: codxs run [--unmanaged] [--no-sharing] [--project PATH] [PROFILE | --id ID] -- [CODEX_ARGS...]")
 		return 2
 	}
 	cwd := *project
@@ -40,13 +53,22 @@ func (a *App) cmdRun(args []string) int {
 	if err != nil {
 		return a.fail(err)
 	}
+	a.reason = "registry"
 	cfg, err := config.Load()
 	if err != nil {
 		return a.fail(err)
 	}
 	profileName, source := "", "explicit"
-	if fs.NArg() == 1 {
+	if byID {
+		profileName, err = cfg.NameByID(id)
+		if err != nil {
+			return a.fail(err)
+		}
+	} else if fs.NArg() == 1 {
 		profileName = fs.Arg(0)
+		if profileName == "" {
+			return a.fail(errors.New("explicit profile is empty"))
+		}
 	} else {
 		var ok bool
 		profileName, source, ok = config.ResolveProfile(cfg, cwd)
@@ -54,19 +76,45 @@ func (a *App) cmdRun(args []string) int {
 			return a.fail(errors.New("no profile selected; provide one, bind this project, or set a default"))
 		}
 	}
+	a.reason = "changed"
 	p, ok := cfg.Profiles[profileName]
-	if !ok {
-		return a.fail(fmt.Errorf("profile %q does not exist", profileName))
+	if !ok || (a.expectedID != "" && p.ID != a.expectedID) {
+		return a.fail(fmt.Errorf("profile %q does not exist or changed", profileName))
 	}
-	if _, err := a.syncMCPProfile(p, true); err != nil {
-		return a.fail(err)
+	a.reason = "directory"
+	if p.StartDir != "" && *project == "" && (fs.NArg() == 1 || byID) {
+		if info, e := os.Stat(p.StartDir); e != nil || !info.IsDir() {
+			return a.fail(errors.New("startup directory unavailable"))
+		}
+		cwd = p.StartDir
 	}
+	a.reason = "changed"
+	if a.expectedPreferences != nil && *a.expectedPreferences != p.Preferences {
+		return a.fail(errors.New("profile permissions changed"))
+	}
+	if hasRemoteArgument(passthrough) {
+		return a.fail(errors.New("external remote endpoints are disabled"))
+	}
+	if !*noSharing {
+		if err := a.preflight(cfg, profileName, p); err != nil {
+			var issue tui.LaunchIssue
+			if errors.As(err, &issue) {
+				a.reason = string(issue)
+			}
+			return a.fail(err)
+		}
+		if _, err := a.syncMCPProfile(p, true, cfg.Sharing); err != nil {
+			fmt.Fprintln(a.Err, "CodXS: shared resources not updated · check configuration")
+		}
+	}
+	a.reason = "registry"
 	managerHome, err := config.ManagerConfigDir()
 	if err != nil {
 		return a.fail(err)
 	}
+	a.reason = "session"
 	sessionRoot, _, sessionErr := session.FindProject(cwd)
-	sessionEnabled := sessionErr == nil
+	sessionEnabled := sessionErr == nil && !p.External && p.Group == "" && !a.isolated && !byID
 	if sessionErr != nil && !errors.Is(sessionErr, session.ErrNotInitialized) {
 		return a.fail(sessionErr)
 	}
@@ -85,22 +133,24 @@ func (a *App) cmdRun(args []string) int {
 			return a.fail(err)
 		}
 	}
+	a.reason = "native"
 	runner, err := codex.Find()
 	if err != nil {
+		var problem codex.Problem
+		if errors.As(err, &problem) {
+			a.reason = string(problem)
+		}
 		return a.fail(err)
 	}
-	runArgs := passthrough
+	runArgs := preferenceArgs(p.Preferences, passthrough)
 	var extraEnv map[string]string
-	if hasRemoteArgument(passthrough) && !*unmanaged {
-		return a.fail(errors.New("custom --remote requires --unmanaged to avoid an ambiguous managed endpoint"))
-	}
 	if !*unmanaged && supportsManagedRemote(passthrough) {
 		manager, managerErr := appserver.NewManager(managerHome)
 		if managerErr != nil {
 			return a.fail(managerErr)
 		}
 		if manager.Supported(p.CodexHome) {
-			health, startErr := manager.Start(context.Background(), profileName, p.CodexHome)
+			health, startErr := startSelected(manager, profileName, p)
 			if startErr != nil {
 				return a.fail(fmt.Errorf("managed app-server failed: %w (use --unmanaged to run directly)", startErr))
 			}
@@ -111,17 +161,27 @@ func (a *App) cmdRun(args []string) int {
 			// The app-server is long-lived and its process directory is unrelated
 			// to this invocation. Pass the working root through Codex's CLI so
 			// remote thread creation cannot inherit the daemon's directory.
-			runArgs = managedRemoteArgs(health.Endpoint, codexRunArgs(cwd, passthrough))
+			runArgs = managedRemoteArgs(health.Endpoint, codexRunArgs(cwd, runArgs))
 			extraEnv = map[string]string{appserver.RemoteTokenEnv: string(token), appserver.ManagedRemoteEnv: "1"}
-			fmt.Fprintf(a.Out, "codexm: managed app-server pid=%d endpoint=%s\n", health.PID, health.Endpoint)
+			fmt.Fprintf(a.Out, "CodXS: managed app-server pid=%d endpoint=%s\n", health.PID, health.Endpoint)
 		} else {
-			fmt.Fprintln(a.Out, "codexm: installed Codex does not support managed remote mode; running unmanaged")
+			fmt.Fprintln(a.Out, "CodXS: installed Codex does not support managed remote mode; running unmanaged")
 		}
 	} else {
-		fmt.Fprintln(a.Out, "codexm: unmanaged task (remote mode disabled or unsupported for this subcommand)")
+		fmt.Fprintln(a.Out, "CodXS: unmanaged task (remote mode disabled or unsupported for this subcommand)")
 	}
-	fmt.Fprintf(a.Out, "codexm: profile=%s source=%s CODEX_HOME=%s\n", profileName, source, p.CodexHome)
-	runCode := codexExitCode(runner.RunWithEnv(p.CodexHome, cwd, runArgs, extraEnv), a.Err)
+	if !byID && a.expectedID == "" {
+		fmt.Fprintf(a.Out, "CodXS: profile=%s source=%s CODEX_HOME=%s\n", profileName, source, p.CodexHome)
+	}
+	if len(passthrough) == 0 || len(passthrough) == 1 && passthrough[0] == "--no-daemon" {
+		runner.Observe = tui.ObserveSession(p, managerHome)
+	}
+	runErr := runner.RunWithEnv(p.CodexHome, cwd, runArgs, extraEnv)
+	var exitErr *codex.ExitError
+	if errors.As(runErr, &exitErr) {
+		a.reason = "exit"
+	}
+	runCode := codexExitCode(runErr, a.Err)
 	if sessionEnabled {
 		afterSessions, snapshotErr := session.SnapshotProfile(p.CodexHome, sessionRoot)
 		var postErr error
@@ -138,6 +198,7 @@ func (a *App) cmdRun(args []string) int {
 		if postErr != nil {
 			fmt.Fprintf(a.Err, "error: post-run session sync: %v\n", postErr)
 			if runCode == 0 {
+				a.reason = "session"
 				runCode = 1
 			}
 		}
@@ -159,17 +220,18 @@ func codexExitCode(err error, errorOutput io.Writer) int {
 
 func (a *App) cmdShell(args []string) int {
 	if len(args) != 1 {
-		fmt.Fprintln(a.Err, "usage: codexm shell PROFILE")
+		fmt.Fprintln(a.Err, "usage: codxs shell PROFILE")
 		return 2
 	}
-	p, ok, err := a.profile(args[0])
+	cfg, err := config.Load()
 	if err != nil {
 		return a.fail(err)
 	}
+	p, ok := cfg.Profiles[args[0]]
 	if !ok {
 		return a.fail(fmt.Errorf("profile %q does not exist", args[0]))
 	}
-	if _, err := a.syncMCPProfile(p, true); err != nil {
+	if _, err := a.syncMCPProfile(p, true, cfg.Sharing); err != nil {
 		return a.fail(err)
 	}
 	shell, shellArgs := "", []string{}
@@ -189,7 +251,7 @@ func (a *App) cmdShell(args []string) int {
 	cmd.Env = codex.EnvWithCodexHome(os.Environ(), p.CodexHome)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	fmt.Fprintf(a.Out, "Opening shell for profile %q; CODEX_HOME=%s\n", args[0], p.CodexHome)
-	fmt.Fprintln(a.Out, "Warning: codexm shell bypasses automatic project session synchronization; run `codexm session sync` afterward.")
+	fmt.Fprintln(a.Out, "Warning: codxs shell bypasses automatic project session synchronization; run `codxs session sync` afterward.")
 	if err := cmd.Run(); err != nil {
 		return a.fail(err)
 	}

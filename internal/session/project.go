@@ -18,11 +18,11 @@ import (
 const (
 	FormatVersion = 1
 
-	projectDirName  = ".codexm"
+	projectDirName  = ".codxs"
 	projectFileName = "project.json"
 
-	attributesBegin = "# BEGIN codexm session management"
-	attributesEnd   = "# END codexm session management"
+	attributesBegin = "# BEGIN codxs session management"
+	attributesEnd   = "# END codxs session management"
 )
 
 var ErrNotInitialized = errors.New("project session management is not initialized")
@@ -232,7 +232,7 @@ func acquireLock(managerHome, name string) (func(), error) {
 		return nil, fmt.Errorf("acquire session lock: %w", err)
 	}
 	if !locked {
-		return nil, errors.New("another codexm session synchronization is already running")
+		return nil, errors.New("another CodXS session synchronization is already running")
 	}
 	return func() { _ = lock.Unlock() }, nil
 }

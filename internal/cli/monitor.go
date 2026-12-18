@@ -9,16 +9,16 @@ import (
 	"os/signal"
 	"strings"
 
-	"github.com/iamcc30/codexm/internal/appserver"
-	"github.com/iamcc30/codexm/internal/config"
-	"github.com/iamcc30/codexm/internal/dashboard"
-	"github.com/iamcc30/codexm/internal/monitor"
-	monitortui "github.com/iamcc30/codexm/internal/tui"
+	"github.com/PReeSny/codxs/internal/appserver"
+	"github.com/PReeSny/codxs/internal/config"
+	"github.com/PReeSny/codxs/internal/dashboard"
+	"github.com/PReeSny/codxs/internal/monitor"
+	monitortui "github.com/PReeSny/codxs/internal/tui"
 )
 
 func (a *App) cmdDaemon(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(a.Err, "usage: codexm daemon start PROFILE|--all | status [PROFILE|--all] | stop PROFILE|--all [--force]")
+		fmt.Fprintln(a.Err, "usage: codxs daemon start PROFILE|--all | status [PROFILE|--all] | stop PROFILE|--all [--force]")
 		return 2
 	}
 	switch args[0] {
@@ -34,6 +34,16 @@ func (a *App) cmdDaemon(args []string) int {
 	}
 }
 
+func startSelected(manager *appserver.Manager, name string, p config.Profile) (appserver.Health, error) {
+	var health appserver.Health
+	err := config.WithProfile(name, p, func() error {
+		var err error
+		health, err = manager.Start(context.Background(), name, p.CodexHome)
+		return err
+	})
+	return health, err
+}
+
 func (a *App) cmdDaemonStart(args []string) int {
 	fs := flag.NewFlagSet("daemon start", flag.ContinueOnError)
 	fs.SetOutput(a.Err)
@@ -47,7 +57,18 @@ func (a *App) cmdDaemonStart(args []string) int {
 	}
 	failed := false
 	for _, name := range names {
-		health, startErr := manager.Start(context.Background(), name, cfg.Profiles[name].CodexHome)
+		p := cfg.Profiles[name]
+		if !manager.Status(context.Background(), name).Running {
+			if e := a.preflight(cfg, name, p); e != nil {
+				return a.fail(e)
+			}
+			if _, err := a.syncMCPProfile(p, true, cfg.Sharing); err != nil {
+				failed = true
+				fmt.Fprintf(a.Err, "[FAIL] %s: cannot reconcile resources\n", name)
+				continue
+			}
+		}
+		health, startErr := startSelected(manager, name, p)
 		if startErr != nil {
 			fmt.Fprintf(a.Err, "[FAIL] %s: %v\n", name, startErr)
 			failed = true
@@ -174,32 +195,34 @@ func (a *App) cmdDashboard(args []string) int {
 	project := fs.String("project", "", "only show one project path")
 	lan := fs.Bool("lan", false, "enable authenticated HTTPS access from the LAN")
 	listen := fs.String("listen", "", "listen address (default 127.0.0.1:0)")
-	noOpen := fs.Bool("no-open", false, "do not open a browser")
+	fs.Bool("no-open", true, "do not open a browser")
 	rotate := fs.Bool("rotate-token", false, "rotate the dashboard access token")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(a.Err, "usage: codexm dashboard [--profile PROFILE] [--project PATH] [--lan] [--listen ADDR] [--no-open] [--rotate-token]")
+		fmt.Fprintln(a.Err, "usage: codxs dashboard [--profile PROFILE] [--project PATH] [--lan] [--listen ADDR] [--no-open] [--rotate-token]")
 		return 2
 	}
 	cfg, manager, filter, err := a.monitorInputs(*profile, *project)
 	if err != nil {
 		return a.fail(err)
 	}
+	if *lan {
+		return a.fail(errors.New("dashboard is local only"))
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	store := monitor.NewStore()
-	service := monitor.NewService(cfg, manager, store, monitor.ServiceOptions{Filter: filter, StartDaemons: true})
+	service := monitor.NewService(cfg, manager, store, monitor.ServiceOptions{Filter: filter})
 	go service.Run(ctx)
 	server, err := dashboard.New(store, dashboard.Options{
-		Listen: *listen, LAN: *lan, NoOpen: *noOpen, RotateToken: *rotate,
+		Listen: *listen, LAN: false, NoOpen: true, RotateToken: *rotate,
 		RuntimeHome: manager.Home,
+		Accounts:    func(rows []monitor.Account) []monitor.Account { return monitortui.DashboardAccounts(cfg, rows) },
 		OnReady: func(url string) {
-			fmt.Fprintf(a.Out, "Dashboard: %s\n", url)
-			if *lan {
-				fmt.Fprintln(a.Out, "LAN HTTPS uses a self-signed certificate; trust it explicitly on each client device.")
-			}
+			fmt.Fprintf(a.Out, "Dashboard: %s (private access via browser)\n", strings.SplitN(url, "?", 2)[0])
+
 		},
 	})
 	if err != nil {
@@ -215,13 +238,14 @@ func (a *App) cmdDashboard(args []string) int {
 func (a *App) cmdUI(args []string) int {
 	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
 	fs.SetOutput(a.Err)
+	legacy := fs.Bool("monitor", false, "legacy task monitor")
 	profile := fs.String("profile", "", "only show one profile")
 	project := fs.String("project", "", "only show one project path")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(a.Err, "usage: codexm ui [--profile PROFILE] [--project PATH]")
+		fmt.Fprintln(a.Err, "usage: codxs ui [--profile PROFILE] [--project PATH]")
 		return 2
 	}
 	cfg, manager, filter, err := a.monitorInputs(*profile, *project)
@@ -230,10 +254,16 @@ func (a *App) cmdUI(args []string) int {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
+	if !*legacy && *project == "" {
+		if err := monitortui.Workspace(ctx, a.Out, *profile, a.operation, a.launch); err != nil && !errors.Is(err, context.Canceled) {
+			return a.fail(err)
+		}
+		return 0
+	}
 	store := monitor.NewStore()
-	service := monitor.NewService(cfg, manager, store, monitor.ServiceOptions{Filter: filter, StartDaemons: true})
+	service := monitor.NewService(cfg, manager, store, monitor.ServiceOptions{Filter: filter, StartDaemons: false})
 	go service.Run(ctx)
-	if err := monitortui.Run(ctx, store, a.Out); err != nil && !errors.Is(err, context.Canceled) {
+	if err := monitortui.Run(ctx, store, a.Out, cfg); err != nil && !errors.Is(err, context.Canceled) {
 		return a.fail(err)
 	}
 	return 0
@@ -259,10 +289,7 @@ func (a *App) monitorInputs(profile, project string) (*config.Config, *appserver
 	if err != nil {
 		return nil, nil, monitor.Filter{}, err
 	}
-	manager, err := appserver.NewManager(home)
-	if err != nil {
-		return nil, nil, monitor.Filter{}, err
-	}
+	manager := &appserver.Manager{Home: home}
 	return cfg, manager, monitor.Filter{Profile: profile, Project: project}, nil
 }
 
@@ -286,7 +313,7 @@ func managedRemoteArgs(endpoint string, child []string) []string {
 
 func hasRemoteArgument(args []string) bool {
 	for _, arg := range args {
-		if arg == "--remote" || strings.HasPrefix(arg, "--remote=") {
+		if arg == "--remote" || strings.HasPrefix(arg, "--remote=") || strings.HasPrefix(arg, "--remote-auth-token-env") {
 			return true
 		}
 	}

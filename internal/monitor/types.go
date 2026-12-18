@@ -4,8 +4,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/iamcc30/codexm/internal/appserver"
-	"github.com/iamcc30/codexm/internal/session"
+	"github.com/PReeSny/codxs/internal/appserver"
+	"github.com/PReeSny/codxs/internal/session"
 )
 
 type Filter struct {
@@ -39,6 +39,7 @@ type Summary struct {
 }
 
 type Account struct {
+	Label        string                     `json:"label,omitempty"`
 	Profile      string                     `json:"profile"`
 	LoggedIn     bool                       `json:"logged_in"`
 	Email        string                     `json:"email,omitempty"`

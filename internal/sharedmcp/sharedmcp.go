@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	beginMarker = "# >>> codexm shared MCP servers (managed; do not edit)"
-	endMarker   = "# <<< codexm shared MCP servers"
+	beginMarker = "# >>> codxs shared MCP servers (managed; do not edit)"
+	endMarker   = "# <<< codxs shared MCP servers"
 )
 
 type Result struct {
@@ -24,18 +24,6 @@ type Result struct {
 	Inherited      []string
 	LocalOverrides []string
 	Excluded       []string
-}
-
-// EnsureSharedHome creates the isolated CODEX_HOME used by `codexm mcp`
-// commands. Only its mcp_servers table is synchronized to account profiles.
-func EnsureSharedHome(home string) error {
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		return err
-	}
-	if runtime.GOOS != "windows" {
-		_ = os.Chmod(home, 0o700)
-	}
-	return nil
 }
 
 func ServerNames(sharedConfigPath string) ([]string, error) {
@@ -54,6 +42,10 @@ func Sync(sharedConfigPath, profileConfigPath string, excluded []string, write b
 	if err != nil {
 		return Result{}, err
 	}
+	return syncServers(shared, profileConfigPath, excluded, write, false)
+}
+
+func syncServers(shared map[string]any, profileConfigPath string, excluded []string, write, recipient bool) (Result, error) {
 	result := Result{SharedServers: sortedKeys(shared)}
 
 	data, err := os.ReadFile(profileConfigPath)
@@ -80,8 +72,10 @@ func Sync(sharedConfigPath, profileConfigPath string, excluded []string, write b
 		case excludedSet[name]:
 			result.Excluded = append(result.Excluded, name)
 		case localServers != nil:
-			if _, ok := localServers[name]; ok {
-				result.LocalOverrides = append(result.LocalOverrides, name)
+			if localValue, ok := localServers[name]; ok {
+				if digestValue(localValue) != digestValue(value) {
+					result.LocalOverrides = append(result.LocalOverrides, name)
+				}
 				continue
 			}
 			inherited[name] = value
@@ -96,6 +90,27 @@ func Sync(sharedConfigPath, profileConfigPath string, excluded []string, write b
 		return result, nil
 	}
 
+	if recipient && hadManagedBlock {
+		// Only replace a verified CodXS block. Never silently drop a managed entry.
+		all, e := parseDocument(data, profileConfigPath)
+		if e != nil {
+			return result, ErrConflict
+		}
+		old := map[string]any{}
+		for k, v := range table(all, "mcp_servers") {
+			if _, ok := localServers[k]; ok {
+				continue
+			}
+			if _, ok := inherited[k]; !ok {
+				return result, ErrConflict
+			}
+			old[k] = v
+		}
+		canonical, e := render(base, old)
+		if e != nil || !bytes.Equal(canonical, data) {
+			return result, ErrConflict
+		}
+	}
 	desired, err := render(base, inherited)
 	if err != nil {
 		return result, err
@@ -105,6 +120,10 @@ func Sync(sharedConfigPath, profileConfigPath string, excluded []string, write b
 	}
 	result.Changed = !bytes.Equal(data, desired)
 	if write && result.Changed {
+		// Do not replace intervening edits made outside CodXS lock.
+		if latest, e := regular(profileConfigPath); e != nil || !bytes.Equal(data, latest) {
+			return result, ErrConflict
+		}
 		if err := atomicWrite(profileConfigPath, desired, 0o600); err != nil {
 			return result, err
 		}
@@ -157,44 +176,38 @@ func table(doc map[string]any, key string) map[string]any {
 }
 
 func render(base []byte, servers map[string]any) ([]byte, error) {
-	base = bytes.TrimRight(base, "\r\n")
 	if len(servers) == 0 {
-		if len(base) == 0 {
-			return nil, nil
-		}
-		return append(base, '\n'), nil
+		return base, nil
 	}
 	body, err := toml.Marshal(map[string]any{"mcp_servers": servers})
 	if err != nil {
 		return nil, fmt.Errorf("encode shared MCP servers: %w", err)
 	}
-	out := make([]byte, 0, len(base)+len(body)+len(beginMarker)+len(endMarker)+8)
-	out = append(out, base...)
-	if len(out) > 0 {
-		out = append(out, '\n', '\n')
+	if !bytes.HasSuffix(body, []byte("\n")) {
+		body = append(body, '\n')
 	}
-	out = append(out, beginMarker...)
-	out = append(out, '\n')
-	out = append(out, body...)
-	if len(body) > 0 && body[len(body)-1] != '\n' {
-		out = append(out, '\n')
+	out := bytes.NewBuffer(nil)
+	out.Write(base)
+	joined := len(base) > 0 && base[len(base)-1] != '\n'
+	if joined {
+		out.WriteByte('\n')
 	}
-	out = append(out, endMarker...)
-	out = append(out, '\n')
-	return out, nil
+	fmt.Fprintf(out, "%s\n# hub-v1 %s %t\n", beginMarker, hash(body), joined)
+	out.Write(body)
+	out.WriteString(endMarker + "\n")
+	return out.Bytes(), nil
 }
 
 func stripManagedBlock(data []byte) ([]byte, bool, error) {
-	text := strings.ReplaceAll(string(data), "\r\n", "\n")
-	lines := strings.Split(text, "\n")
-	begin, end := -1, -1
+	lines := bytes.SplitAfter(data, []byte("\n"))
+	start, end := -1, -1
 	for i, line := range lines {
-		switch strings.TrimSpace(line) {
+		switch string(bytes.TrimSpace(line)) {
 		case beginMarker:
-			if begin != -1 {
+			if start != -1 {
 				return nil, false, errors.New("multiple begin markers")
 			}
-			begin = i
+			start = i
 		case endMarker:
 			if end != -1 {
 				return nil, false, errors.New("multiple end markers")
@@ -202,14 +215,31 @@ func stripManagedBlock(data []byte) ([]byte, bool, error) {
 			end = i
 		}
 	}
-	if begin == -1 && end == -1 {
+	if start < 0 && end < 0 {
 		return data, false, nil
 	}
-	if begin == -1 || end == -1 || end < begin {
+	if start < 0 || end <= start {
 		return nil, false, errors.New("unmatched marker")
 	}
-	lines = append(lines[:begin], lines[end+1:]...)
-	return []byte(strings.TrimRight(strings.Join(lines, "\n"), "\n") + "\n"), true, nil
+	before := bytes.Join(lines[:start], nil)
+	bodyStart := start + 1
+	if strings.HasPrefix(string(lines[start+1]), "# hub-v1 ") {
+		bodyStart++
+		fields := strings.Fields(string(lines[start+1]))
+		if len(fields) != 4 || end < bodyStart || hash(bytes.Join(lines[bodyStart:end], nil)) != fields[2] || (fields[3] != "true" && fields[3] != "false") {
+			return nil, false, ErrConflict
+		}
+		if fields[3] == "true" && len(bytes.Join(lines[end+1:], nil)) == 0 {
+			before = bytes.TrimSuffix(before, []byte("\n"))
+		}
+	}
+	// TOML editors can insert new tables before a trailing closing comment.
+	// Even a matching digest (or a legacy block) cannot authorize their removal.
+	doc, err := parseDocument(bytes.Join(lines[bodyStart:end], nil), "managed MCP block")
+	if err != nil || len(doc) != 1 || table(doc, "mcp_servers") == nil {
+		return nil, false, ErrConflict
+	}
+	return append(before, bytes.Join(lines[end+1:], nil)...), true, nil
 }
 
 func sortedKeys(values map[string]any) []string {
@@ -225,9 +255,22 @@ func atomicWrite(path string, data []byte, perm os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, perm); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(path), ".mcp-*")
+	if err != nil {
 		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
 	}
 	if runtime.GOOS != "windows" {
 		_ = os.Chmod(tmp, perm)

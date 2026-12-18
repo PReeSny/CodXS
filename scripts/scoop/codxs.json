@@ -1,0 +1,19 @@
+{
+    "version": "{{VERSION}}",
+    "description": "Independent, open-source multi-account workspace manager for Codex.",
+    "homepage": "{{HOMEPAGE}}",
+    "license": "MIT",
+    "architecture": {
+        "64bit": {
+            "url": "{{ASSET_URL}}",
+            "hash": "{{SHA256}}"
+        }
+    },
+    "pre_install": [
+        "if ($global) { throw \"Install CodXS per user without -g.\" }",
+        "& \"$dir\\install.ps1\" -ScoopPersist $persist_dir -Native $env:CODXS_SCOOP_NATIVE",
+        "Remove-Item -LiteralPath \"$dir\\install.ps1\",\"$dir\\codxs-admin.ps1\""
+    ],
+    "bin": ["bin\\codxs.exe"],
+    "persist": "share"
+}

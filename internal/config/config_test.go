@@ -67,7 +67,7 @@ func TestValidateProfileName(t *testing.T) {
 
 func TestDefaultProfileHomeCannotEscapeProfilesDirectory(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "profiles")
-	t.Setenv("CODEXM_PROFILES_HOME", base)
+	t.Setenv("CODXS_PROFILES_HOME", base)
 	for _, name := range []string{".", ".."} {
 		if _, err := DefaultProfileHome(name); err == nil {
 			t.Fatalf("expected %q to be rejected", name)
@@ -84,7 +84,7 @@ func TestDefaultProfileHomeCannotEscapeProfilesDirectory(t *testing.T) {
 
 func TestLoadRejectsLegacyUnsafeProfileName(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("CODEXM_HOME", home)
+	t.Setenv("CODXS_HOME", home)
 	data := []byte(`{"version":2,"profiles":{"..":{"codex_home":"/tmp/outside","created_at":"2026-01-01T00:00:00Z"}},"bindings":{}}`)
 	if err := os.WriteFile(filepath.Join(home, "config.json"), data, 0o600); err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func TestLoadRejectsLegacyUnsafeProfileName(t *testing.T) {
 
 func TestUpdateSerializesConcurrentWriters(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("CODEXM_HOME", home)
+	t.Setenv("CODXS_HOME", home)
 	const writers = 24
 	start := make(chan struct{})
 	const readers = 8
@@ -153,5 +153,18 @@ func TestSetMCPExcludedIsSortedAndIdempotent(t *testing.T) {
 	p = SetMCPExcluded(p, "alpha", false)
 	if len(p.ExcludedMCPServers) != 1 || p.ExcludedMCPServers[0] != "zeta" {
 		t.Fatalf("unexpected exclusions after include: %v", p.ExcludedMCPServers)
+	}
+}
+
+func TestNameByIDRequiresExactlyOneRegistration(t *testing.T) {
+	c := Config{Profiles: map[string]Profile{"north": {ID: "a", DisplayName: "Team"}, "south": {ID: "b", DisplayName: "Team"}}}
+	if got, err := c.NameByID("b"); err != nil || got != "south" {
+		t.Fatal(got, err)
+	}
+	c.Profiles["west"] = Profile{ID: "b"}
+	for _, id := range []string{"", "B", "b", "Team", "north"} {
+		if got, err := c.NameByID(id); err == nil || got != "" {
+			t.Errorf("accepted %q as %q", id, got)
+		}
 	}
 }

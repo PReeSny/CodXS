@@ -36,6 +36,8 @@ const texts = {
 };
 
 let state = null;
+let profileLabels = new Map();
+const profileLabel = name => profileLabels.get(name) || name;
 let lang = (navigator.language || "en").toLowerCase().startsWith("zh") ? "zh-CN" : "en";
 let view = "overview";
 let sessions = {data:[], total:0, page:1, pages:1, facets:{}};
@@ -109,6 +111,7 @@ function connect() {
 
 function update(snapshot) {
   state = snapshot;
+  profileLabels = new Map((snapshot.accounts || []).map(a => [a.profile, a.label]));
   render();
   if (view === "sessions") loadSessions();
 }
@@ -149,7 +152,7 @@ function render() {
   ].map(item => `<div class="card"><span>${item[0]}</span><b>${fmt(item[1])}</b></div>`).join("");
   document.querySelector("#overview-tasks").innerHTML = taskRows((state.tasks || []).slice(0,8));
   document.querySelector("#overview-services").innerHTML = (state.services || []).map(item =>
-    `<div class="metric"><span>${esc(item.profile)}</span>${status(item.healthy ? "healthy" : "error")}</div>`
+    `<div class="metric"><span>${esc(profileLabel(item.profile))}</span>${status(item.healthy ? "healthy" : "error")}</div>`
   ).join("") || "—";
   document.querySelector("#account-list").innerHTML = (state.accounts || []).map(account => {
     const mcp = (account.mcp_servers || []).map(server =>
@@ -158,9 +161,9 @@ function render() {
       }</span>${status(server.status || server.auth_status)}</div>`).join("");
     const latest = (account.daily_usage || []).at(-1);
     const credits = account.credits ? (account.credits.unlimited ? "∞" : account.credits.balance || "0") : "—";
-    return `<div class="account-card"><div class="metric"><strong>${esc(account.profile)}</strong>${
+    return `<div class="account-card"><div class="metric"><strong>${esc(profileLabel(account.profile))}</strong>${
       status(account.codex_healthy ? "healthy" : "error")
-    }</div><div class="secondary">${esc(account.email || t("notSignedIn"))} · ${esc(account.plan || "—")}</div>${
+    }</div><div class="secondary">${account.logged_in ? "" : esc(t("notSignedIn")) + " · "}${esc(account.plan || "—")}</div>${
       limit(account.primary,t("primary"))}${limit(account.secondary,t("secondary"))
     }<div class="metric"><span>${t("tokens")}</span><b>${fmt(account.lifetime_tokens)}</b></div>${
       `<div class="metric"><span>${t("daily")}</span><b>${latest ? fmt(latest.tokens) : "—"}</b></div>` +
@@ -169,7 +172,7 @@ function render() {
   }).join("");
   document.querySelector("#project-list").innerHTML = rows(state.projects || [], [
     [t("project"), project => `<div class="primary">${esc(project.root)}</div><div class="secondary">${esc(project.git_branch || project.binding_source || "")}</div>`],
-    [t("profile"), project => esc(project.profile)],
+    [t("profile"), project => esc(profileLabel(project.profile))],
     [t("sessions"), project => `${fmt(project.sessions)}<div class="secondary">${t("active")} ${fmt(project.active_tasks)} · ${
       t("tokens")} ${project.token_sessions ? `${fmt(project.tokens)} / ${fmt(project.token_sessions)}` : t("unknown")
     }</div>`],
@@ -179,7 +182,7 @@ function render() {
   document.querySelector("#task-list").innerHTML = taskRows(state.tasks || []);
   document.querySelector("#subagent-list").innerHTML = rows(state.subagents || [], [
     ["ID", agent => `<div class="primary">${esc(agent.nickname || agent.id)}</div><div class="secondary">${esc(agent.role || agent.path || agent.project || agent.parent_id)}</div>`],
-    [t("profile"), agent => esc(agent.profile)],
+    [t("profile"), agent => esc(profileLabel(agent.profile))],
     [t("status"), agent => status(agent.status)],
     [t("tree"), agent => agent.cycle ? status("cycle") : agent.orphan ? status("orphan") :
       `${t("depth")} ${fmt(agent.depth)} · ${esc(agent.task_id || agent.parent_id || "—")}`]
@@ -224,7 +227,7 @@ function setOptions(id, label, values = []) {
   const select = document.querySelector(`#${id}`);
   const current = select.value;
   select.innerHTML = `<option value="">${esc(label)}</option>` +
-    values.map(value => `<option value="${esc(value)}">${esc(value)}</option>`).join("");
+    values.map(value => `<option value="${esc(value)}">${esc(id === "filter-profile" ? profileLabel(value) : value)}</option>`).join("");
   if (values.includes(current)) select.value = current;
 }
 
@@ -233,7 +236,7 @@ function renderSessions() {
     [t("sessions"), item => `<div class="primary">${esc(item.title)}</div><div class="secondary">ID · ${esc(item.id)}${
       item.preview ? ` · ${esc(item.preview)}` : ""
     }</div>`],
-    [t("profile"), item => `${esc(item.profile)}<div class="secondary">${esc([
+    [t("profile"), item => `${esc(profileLabel(item.profile))}<div class="secondary">${esc([
       item.model || item.source, item.git_branch, item.archived ? t("archived") : ""
     ].filter(Boolean).join(" · ") || "—")}</div>`],
     [t("status"), item => status(item.status)],
@@ -256,7 +259,7 @@ function limit(value,label) {
 function taskRows(items) {
   return rows(items, [
     [t("tasks"), item => `<div class="primary">${esc(item.title)}</div><div class="secondary">${esc(item.project || "")}</div>`],
-    [t("profile"), item => esc(item.profile)],
+    [t("profile"), item => esc(profileLabel(item.profile))],
     [t("status"), item => `${status(item.status)}<div class="secondary">${item.managed ? t("managed") : t("unmanaged")}</div>`],
     [t("updated"), item => age(item.last_activity)]
   ]);

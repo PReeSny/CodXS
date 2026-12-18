@@ -266,9 +266,9 @@ func rewriteCWD(value map[string]any, root, rel string, canonical bool) bool {
 
 func portableRoot(rel string) string {
 	if rel == "." || rel == "" {
-		return "$CODEXM_PROJECT_ROOT"
+		return "$CODXS_PROJECT_ROOT"
 	}
-	return "$CODEXM_PROJECT_ROOT/" + filepath.ToSlash(rel)
+	return "$CODXS_PROJECT_ROOT/" + filepath.ToSlash(rel)
 }
 
 func relativeWithin(root, path string) (string, bool) {

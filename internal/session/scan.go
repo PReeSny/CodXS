@@ -184,7 +184,7 @@ func scanProfile(home, projectRoot string) (map[string]*rollout, error) {
 
 // scanProfileIDs returns only sessions whose initial working directory belongs
 // to projectRoot. It intentionally avoids loading complete transcripts and is
-// used to detect sessions created during a codexm run.
+// used to detect sessions created during a codxs run.
 func scanProfileIDs(home, projectRoot string) (map[string]bool, error) {
 	result := map[string]bool{}
 	for _, dir := range []string{"sessions", "archived_sessions"} {

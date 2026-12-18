@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PReeSny/codxs/internal/appserver"
+	"github.com/PReeSny/codxs/internal/config"
 	"github.com/gorilla/websocket"
-	"github.com/iamcc30/codexm/internal/appserver"
-	"github.com/iamcc30/codexm/internal/config"
 	gprocess "github.com/shirou/gopsutil/v4/process"
 )
 

@@ -2,14 +2,13 @@ package cli
 
 import (
 	"errors"
-	"flag"
 	"fmt"
 	"path/filepath"
 	"strings"
 
-	"github.com/iamcc30/codexm/internal/codex"
-	"github.com/iamcc30/codexm/internal/config"
-	"github.com/iamcc30/codexm/internal/sharedmcp"
+	"github.com/PReeSny/codxs/internal/codex"
+	"github.com/PReeSny/codxs/internal/config"
+	"github.com/PReeSny/codxs/internal/sharedmcp"
 )
 
 func (a *App) cmdMCP(args []string) int {
@@ -21,22 +20,20 @@ func (a *App) cmdMCP(args []string) int {
 	switch subcommand {
 	case "path":
 		if len(rest) != 0 {
-			return a.fail(errors.New("usage: codexm mcp path"))
+			return a.fail(errors.New("usage: codxs mcp path"))
 		}
 		path, err := config.SharedMCPConfigPath()
 		if err != nil {
 			return a.fail(err)
 		}
-		fmt.Fprintln(a.Out, path)
+		fmt.Fprintln(a.Out, filepath.Join(filepath.Dir(path), "catalog.json"))
 		return 0
-	case "sync":
-		return a.cmdMCPSync(rest)
 	case "exclude", "include":
 		return a.cmdMCPInclusion(subcommand, rest)
 	case "login", "logout":
 		return a.cmdMCPAuth(subcommand, rest)
-	case "add", "remove", "list", "get":
-		return a.cmdMCPSharedCodex(subcommand, rest)
+	case "preview", "sync", "add", "remove", "list", "get", "create", "edit", "drop", "inspect", "import", "diagnose", "rollback":
+		return a.automation(append([]string{"mcp"}, args...))
 	default:
 		fmt.Fprintf(a.Err, "unknown mcp command %q\n\n", subcommand)
 		a.printMCPHelp()
@@ -45,104 +42,41 @@ func (a *App) cmdMCP(args []string) int {
 }
 
 func (a *App) printMCPHelp() {
-	fmt.Fprint(a.Out, `Manage MCP servers shared across codexm profiles.
+	fmt.Fprint(a.Out, `Manage MCP definitions across workspaces. Use mcps NAME for live status.
 
 Usage:
-  codexm mcp add [CODEX_MCP_ADD_ARGS...]
-  codexm mcp remove NAME
-  codexm mcp list
-  codexm mcp get NAME
-  codexm mcp sync [PROFILE|--all]
-  codexm mcp exclude PROFILE SERVER
-  codexm mcp include PROFILE SERVER
-  codexm mcp login PROFILE NAME [CODEX_MCP_LOGIN_ARGS...]
-  codexm mcp logout PROFILE NAME
-  codexm mcp path
+  codxs mcp create|edit NAME SPEC
+  codxs mcp inspect|drop NAME
+  codxs mcp rollback [REV]
+  codxs mcp include|exclude WORKSPACE NAME   (legacy)
+  codxs mcp add NAME -- COMMAND [ARGS...]
+  codxs mcp add NAME --url URL [--bearer-token-env-var VARIABLE]
+  codxs mcp remove NAME
+  codxs mcp list
+  codxs mcp get NAME
+  codxs mcp preview [WORKSPACE]
+  codxs mcp sync [WORKSPACE|--all]
+  codxs mcp import NAME FILE
+  codxs mcp diagnose [WORKSPACE]
+  codxs mcp login WORKSPACE NAME [CODEX_MCP_LOGIN_ARGS...]
+  codxs mcp logout WORKSPACE NAME [ARGS...]
+  codxs mcp path
 
 Examples:
-  codexm mcp add context7 -- npx -y @upstash/context7-mcp
-  codexm mcp add docs --url https://example.com/mcp --bearer-token-env-var DOCS_TOKEN
-  codexm mcp exclude personal production-db
-  codexm mcp login work github --scopes repo
+  codxs mcp add context7 -- npx -y @upstash/context7-mcp
+  codxs mcp add docs --url https://example.com/mcp --bearer-token-env-var DOCS_TOKEN
+  codxs mcp login work github --scopes repo
 `)
-}
-
-func (a *App) cmdMCPSharedCodex(subcommand string, args []string) int {
-	home, err := config.SharedCodexHome()
-	if err != nil {
-		return a.fail(err)
-	}
-	if err := sharedmcp.EnsureSharedHome(home); err != nil {
-		return a.fail(err)
-	}
-	runner, err := codex.Find()
-	if err != nil {
-		return a.fail(err)
-	}
-	code := a.runAndCode(runner, home, "", append([]string{"mcp", subcommand}, args...))
-	if code != 0 || subcommand != "add" && subcommand != "remove" {
-		return code
-	}
-	cfg, err := config.Load()
-	if err != nil {
-		return a.fail(err)
-	}
-	changed, err := a.syncMCPAll(cfg, true)
-	if err != nil {
-		return a.fail(err)
-	}
-	fmt.Fprintf(a.Out, "codexm: updated shared MCP configuration in %d profile(s)\n", changed)
-	return 0
-}
-
-func (a *App) cmdMCPSync(args []string) int {
-	fs := flag.NewFlagSet("mcp sync", flag.ContinueOnError)
-	fs.SetOutput(a.Err)
-	all := fs.Bool("all", false, "synchronize all profiles")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if fs.NArg() > 1 || *all && fs.NArg() != 0 {
-		fmt.Fprintln(a.Err, "usage: codexm mcp sync [PROFILE|--all]")
-		return 2
-	}
-	cfg, err := config.Load()
-	if err != nil {
-		return a.fail(err)
-	}
-	if *all || fs.NArg() == 0 {
-		changed, err := a.syncMCPAll(cfg, true)
-		if err != nil {
-			return a.fail(err)
-		}
-		fmt.Fprintf(a.Out, "Synchronized %d profile(s); %d changed.\n", len(cfg.Profiles), changed)
-		return 0
-	}
-	name := fs.Arg(0)
-	p, ok := cfg.Profiles[name]
-	if !ok {
-		return a.fail(fmt.Errorf("profile %q does not exist", name))
-	}
-	result, err := a.syncMCPProfile(p, true)
-	if err != nil {
-		return a.fail(err)
-	}
-	fmt.Fprintf(a.Out, "Synchronized %s: inherited=%d local-overrides=%d excluded=%d changed=%t\n", name, len(result.Inherited), len(result.LocalOverrides), len(result.Excluded), result.Changed)
-	return 0
 }
 
 func (a *App) cmdMCPInclusion(action string, args []string) int {
 	if len(args) != 2 {
-		fmt.Fprintf(a.Err, "usage: codexm mcp %s PROFILE SERVER\n", action)
+		fmt.Fprintf(a.Err, "usage: codxs mcp %s PROFILE SERVER\n", action)
 		return 2
 	}
 	name, server := args[0], args[1]
 	if action == "exclude" {
-		path, err := config.SharedMCPConfigPath()
-		if err != nil {
-			return a.fail(err)
-		}
-		names, err := sharedmcp.ServerNames(path)
+		names, err := catalogNames()
 		if err != nil {
 			return a.fail(err)
 		}
@@ -157,13 +91,17 @@ func (a *App) cmdMCPInclusion(action string, args []string) int {
 			return a.fail(fmt.Errorf("shared MCP server %q does not exist", server))
 		}
 	}
-	if err := config.Update(func(cfg *config.Config) error {
+	if server == "" {
+		return 2
+	}
+	if err := config.Transaction(a.preview, func(cfg *config.Config) error {
 		p, ok := cfg.Profiles[name]
 		if !ok {
 			return fmt.Errorf("profile %q does not exist", name)
 		}
 		p = config.SetMCPExcluded(p, server, action == "exclude")
-		if _, err := a.syncMCPProfile(p, true); err != nil {
+		a.result = object{"name": name, "id": p.ID, "external": p.External, "excluded": p.ExcludedMCPServers}
+		if _, err := a.syncMCPProfile(p, !a.preview, cfg.Sharing); err != nil {
 			return err
 		}
 		cfg.Profiles[name] = p
@@ -181,7 +119,7 @@ func (a *App) cmdMCPInclusion(action string, args []string) int {
 
 func (a *App) cmdMCPAuth(subcommand string, args []string) int {
 	if len(args) < 2 {
-		fmt.Fprintf(a.Err, "usage: codexm mcp %s PROFILE NAME [CODEX_MCP_%s_ARGS...]\n", subcommand, strings.ToUpper(subcommand))
+		fmt.Fprintf(a.Err, "usage: codxs mcp %s PROFILE NAME [CODEX_MCP_%s_ARGS...]\n", subcommand, strings.ToUpper(subcommand))
 		return 2
 	}
 	cfg, err := config.Load()
@@ -192,7 +130,7 @@ func (a *App) cmdMCPAuth(subcommand string, args []string) int {
 	if !ok {
 		return a.fail(fmt.Errorf("profile %q does not exist", args[0]))
 	}
-	if _, err := a.syncMCPProfile(p, true); err != nil {
+	if _, err := a.syncMCPProfile(p, true, cfg.Sharing); err != nil {
 		return a.fail(err)
 	}
 	runner, err := codex.Find()
@@ -202,29 +140,44 @@ func (a *App) cmdMCPAuth(subcommand string, args []string) int {
 	return a.runAndCode(runner, p.CodexHome, "", append([]string{"mcp", subcommand}, args[1:]...))
 }
 
-func (a *App) syncMCPProfile(profile config.Profile, write bool) (sharedmcp.Result, error) {
-	if write {
-		if err := codex.EnsureMCPOAuthCredentialStore(profile.CodexHome); err != nil {
-			return sharedmcp.Result{}, err
-		}
+func (a *App) syncMCPProfile(profile config.Profile, write bool, policy ...*config.Sharing) (sharedmcp.Result, error) {
+	var r sharedmcp.Result
+	// Source-based sharing runs only through a reviewed plan. Keep legacy
+	// inheritance for installations that have never configured it.
+	if len(policy) > 0 && policy[0] != nil {
+		return r, nil
 	}
-	sharedPath, err := config.SharedMCPConfigPath()
+	if profile.External {
+		return r, nil
+	}
+	root, err := config.SharedCodexHome()
 	if err != nil {
-		return sharedmcp.Result{}, err
+		return r, err
 	}
-	return sharedmcp.Sync(sharedPath, filepath.Join(profile.CodexHome, "config.toml"), profile.ExcludedMCPServers, write)
-}
-
-func (a *App) syncMCPAll(cfg *config.Config, write bool) (int, error) {
-	changed := 0
-	for _, name := range config.SortedProfileNames(cfg) {
-		result, err := a.syncMCPProfile(cfg.Profiles[name], write)
-		if err != nil {
-			return changed, fmt.Errorf("profile %s: %w", name, err)
-		}
-		if result.Changed {
-			changed++
-		}
+	if err = config.CheckCatalogHome(profile.CodexHome); err != nil {
+		return r, err
 	}
-	return changed, nil
+	err = sharedmcp.Locked(root, func(c *sharedmcp.Catalog) error {
+		var e error
+		if write {
+			if _, e = c.SyncMCP(profile.CodexHome, profile.ExcludedMCPServers, false); e != nil {
+				return e
+			}
+			if e = codex.EnsureMCPOAuthCredentialStore(profile.CodexHome); e != nil {
+				return e
+			}
+		}
+		r, e = c.SyncMCP(profile.CodexHome, profile.ExcludedMCPServers, write)
+		if e != nil {
+			return e
+		}
+		if write {
+			sp, e := c.SyncSkills(profile.CodexHome, true)
+			if e != nil || len(sp.Conflicts) > 0 {
+				return errors.New("skill collision or incomplete sync; inspect skills diagnose")
+			}
+		}
+		return nil
+	})
+	return r, err
 }

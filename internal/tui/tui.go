@@ -1,19 +1,23 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/PReeSny/codxs/internal/appserver"
+	"github.com/PReeSny/codxs/internal/config"
+	"github.com/PReeSny/codxs/internal/monitor"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/iamcc30/codexm/internal/appserver"
-	"github.com/iamcc30/codexm/internal/monitor"
+	"github.com/charmbracelet/x/ansi"
 )
 
 var (
@@ -38,26 +42,30 @@ func ensureStyles() {
 type snapshotMsg monitor.Snapshot
 
 type model struct {
-	store     *monitor.Store
-	updates   <-chan monitor.Snapshot
-	snapshot  monitor.Snapshot
-	width     int
-	height    int
-	tab       int
-	cursor    int
-	filter    textinput.Model
-	filtering bool
-	quitting  bool
+	accountView    *pane
+	store          *monitor.Store
+	updates        <-chan monitor.Snapshot
+	snapshot       monitor.Snapshot
+	width          int
+	height         int
+	tab            int
+	cursor         int
+	filter         textinput.Model
+	filtering      bool
+	previousFilter string
+	quitting       bool
 }
 
-func Run(ctx context.Context, store *monitor.Store, output io.Writer) error {
+func Run(ctx context.Context, store *monitor.Store, output io.Writer, cfg *config.Config) error {
 	ensureStyles()
 	updates, unsubscribe := store.Subscribe()
 	defer unsubscribe()
 	input := textinput.New()
 	input.Placeholder = "filter"
-	m := model{store: store, updates: updates, snapshot: store.Snapshot(), tab: 0, filter: input}
-	options := []tea.ProgramOption{tea.WithContext(ctx), tea.WithInput(os.Stdin)}
+	settings, _ := config.LoadUI()
+	m := model{store: store, updates: updates, filter: input, accountView: &pane{cfg: cfg, settings: settings, reports: make(map[string]report)}}
+	m.setSnapshot(store.Snapshot())
+	options := []tea.ProgramOption{tea.WithContext(ctx), tea.WithInput(os.Stdin), tea.WithAltScreen()}
 	if output != nil {
 		options = append(options, tea.WithOutput(output))
 	}
@@ -77,10 +85,73 @@ func waitSnapshot(updates <-chan monitor.Snapshot) tea.Cmd {
 	}
 }
 
+// DashboardAccounts shares monitor ordering and labels without changing filter keys.
+func DashboardAccounts(cfg *config.Config, accounts []monitor.Account) []monitor.Account {
+	settings, err := config.LoadUI()
+	if err != nil {
+		settings = config.DefaultUI()
+		settings["email"] = "hidden"
+	}
+	p := &pane{cfg: cfg, settings: settings, reports: map[string]report{}}
+	m := model{accountView: p}
+	m.setSnapshot(monitor.Snapshot{Accounts: accounts})
+	for j, a := range m.snapshot.Accounts {
+		m.snapshot.Accounts[j].Label = p.workspaceLabel(a.Profile)
+		m.snapshot.Accounts[j].Email = ""
+	}
+	return m.snapshot.Accounts
+}
+
+// Sort a private copy so the read-only monitor cannot change the shared snapshot.
+func (m *model) setSnapshot(next monitor.Snapshot) {
+	previous := ""
+	if m.tab == 1 && m.cursor < len(m.snapshot.Accounts) {
+		previous = m.snapshot.Accounts[m.cursor].Profile
+		if m.accountView != nil {
+			previous = m.accountView.cfg.Profiles[previous].ID
+		}
+	}
+	m.snapshot = next
+	p := m.accountView
+	if p == nil {
+		return
+	}
+	m.snapshot.Accounts = slices.Clone(next.Accounts)
+	for _, a := range next.Accounts {
+		pr, ok := p.cfg.Profiles[a.Profile]
+		if !ok {
+			continue
+		}
+		r := report{id: pr.ID}
+		if a.LoggedIn {
+			r.email = a.Email
+			r.plan = workspaceType(a.Plan)
+			local := cached(pr)
+			if a.MatchesEmail(local.address) {
+				r.localIdentity = local.localIdentity
+				r.plan = cmp.Or(workspaceType(a.Plan), local.plan)
+				r.address = a.Email
+				r.workspace = local.workspace
+			}
+		}
+		p.reports[pr.ID] = r
+	}
+	rank := map[string]int{}
+	for i, n := range p.orderedNames() {
+		rank[n] = i
+	}
+	slices.SortFunc(m.snapshot.Accounts, func(a, b monitor.Account) int { return cmp.Compare(rank[a.Profile], rank[b.Profile]) })
+	for j, a := range m.snapshot.Accounts {
+		if previous != "" && previous == p.cfg.Profiles[a.Profile].ID {
+			m.cursor = j
+		}
+	}
+}
+
 func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := message.(type) {
 	case snapshotMsg:
-		m.snapshot = monitor.Snapshot(msg)
+		m.setSnapshot(monitor.Snapshot(msg))
 		m.clampCursor()
 		return m, waitSnapshot(m.updates)
 	case tea.WindowSizeMsg:
@@ -89,6 +160,10 @@ func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if m.filtering {
 			switch msg.String() {
 			case "esc", "enter":
+				if msg.String() == "esc" {
+					m.filter.SetValue(m.previousFilter)
+					m.clampCursor()
+				}
 				m.filtering = false
 				m.filter.Blur()
 				return m, nil
@@ -98,15 +173,24 @@ func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			m.clampCursor()
 			return m, cmd
 		}
+		oldTab := m.tab
 		switch msg.String() {
+		case "esc":
+			m.filter.Reset()
 		case "q", "ctrl+c":
 			m.quitting = true
 			return m, tea.Quit
-		case "tab", "right", "l":
-			m.tab = (m.tab + 1) % 6
+		case "right", "l":
+			if m.tab == 5 {
+				return m, nil
+			}
+			m.tab++
 			m.cursor = 0
-		case "shift+tab", "left", "h":
-			m.tab = (m.tab + 5) % 6
+		case "left", "h":
+			if m.tab == 0 {
+				return m, nil
+			}
+			m.tab--
 			m.cursor = 0
 		case "up", "k":
 			if m.cursor > 0 {
@@ -115,6 +199,10 @@ func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		case "down", "j":
 			m.cursor++
 		case "/":
+			if m.tab != 3 && m.tab != 4 {
+				return m, nil
+			}
+			m.previousFilter = m.filter.Value()
 			m.filtering = true
 			m.filter.Focus()
 			return m, textinput.Blink
@@ -123,6 +211,9 @@ func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				m.tab = int(msg.String()[0] - '1')
 				m.cursor = 0
 			}
+		}
+		if m.tab != oldTab {
+			m.filter.Reset()
 		}
 	}
 	m.clampCursor()
@@ -149,7 +240,7 @@ func (m model) selectableRows() int {
 	case 3:
 		count := 0
 		for _, item := range m.snapshot.Sessions {
-			if m.matches(item.Title, item.Preview, item.Profile, item.Project, item.Model) {
+			if m.matches(item.Title, item.Preview, m.profileLabel(item.Profile), item.Project, item.Model) {
 				count++
 			}
 		}
@@ -157,7 +248,7 @@ func (m model) selectableRows() int {
 	case 4:
 		count := 0
 		for _, item := range m.snapshot.Tasks {
-			if m.matches(item.Title, item.Profile, item.Project, item.Status) {
+			if m.matches(item.Title, m.profileLabel(item.Profile), item.Project, item.Status) {
 				count++
 			}
 		}
@@ -189,14 +280,18 @@ func (m model) View() string {
 		}
 		nav = append(nav, label)
 	}
-	header := accentStyle.Render("codexm") + "  " + strings.Join(nav, "  ")
+	header := accentStyle.Render("CodXS") + "  " + strings.Join(nav, "  ")
 	if m.width > 0 && lipgloss.Width(header) > m.width {
-		header = accentStyle.Render("codexm") + "  " + accentStyle.Render(tabs[m.tab])
+		header = accentStyle.Render("CodXS") + "  " + accentStyle.Render(tabs[m.tab])
 	}
 	body := m.renderTab(zh)
-	footerText := "tab/1-6 navigate · j/k select · / filter · q quit · read-only"
+	footerText := "←→/1-6 navigate · j/k select · / filter · q quit · read-only"
 	if zh {
-		footerText = "tab/1-6 导航 · j/k 选择 · / 过滤 · q 退出 · 只读"
+		footerText = "←→/1-6 导航 · j/k 选择 · / 过滤 · q 退出 · 只读"
+	}
+
+	if m.tab != 3 && m.tab != 4 {
+		footerText = strings.NewReplacer(" · / filter", "", " · / 过滤", "").Replace(footerText)
 	}
 	footer := dimStyle.Render(footerText + " · " + time.Now().Format("15:04:05"))
 	if m.filtering || m.filter.Value() != "" {
@@ -205,6 +300,12 @@ func (m model) View() string {
 	return header + "\n" + strings.Repeat("─", max(1, min(m.width, 120))) + "\n" + body + "\n" + footer
 }
 
+func (m model) profileLabel(n string) string {
+	if m.accountView != nil {
+		return m.accountView.workspaceLabel(n)
+	}
+	return n
+}
 func (m model) renderTab(zh bool) string {
 	switch m.tab {
 	case 0:
@@ -212,12 +313,16 @@ func (m model) renderTab(zh bool) string {
 	case 1:
 		rows := make([]string, 0, len(m.snapshot.Accounts))
 		for _, account := range m.snapshot.Accounts {
+			name := strings.TrimSpace(account.Profile + " " + account.Email)
+			if p := m.accountView; p != nil {
+				name = p.workspaceLabel(account.Profile)
+			}
 			status := badStyle.Render("error")
 			if account.CodexHealthy {
 				status = okStyle.Render("healthy")
 			}
 			if m.width < 70 {
-				rows = append(rows, fmt.Sprintf("%s %s %s", account.Profile, account.Email, status))
+				rows = append(rows, fmt.Sprintf("%s %s", fit(name, max(1, m.width-11)), status))
 			} else {
 				usage := "—"
 				if account.Lifetime != nil {
@@ -227,9 +332,9 @@ func (m model) renderTab(zh bool) string {
 				if !account.MCPHealthy {
 					mcp = badStyle.Render("mcp:error")
 				}
-				rows = append(rows, fmt.Sprintf("%-12s %-24s %-9s p:%-4s s:%-4s %-9s %s %s",
-					account.Profile, account.Email, account.Plan, formatLimit(account.Primary),
-					formatLimit(account.Secondary), usage, mcp, status))
+				rows = append(rows, fmt.Sprintf("%s %s p:%s s:%s %s %s %s",
+					fit(name, 37), fit(account.Plan, 9), fit(formatLimit(account.Primary), 4),
+					fit(formatLimit(account.Secondary), 4), fit(usage, 9), mcp, status))
 			}
 		}
 		return m.list(rows)
@@ -241,22 +346,22 @@ func (m model) renderTab(zh bool) string {
 				mirror = badStyle.Render(fmt.Sprintf("conflicts:%d", len(project.Mirror.Pending.Conflicts)))
 			}
 			if m.width < 70 {
-				rows = append(rows, fmt.Sprintf("%s %s %s", project.Profile, mirror, project.Root))
+				rows = append(rows, fmt.Sprintf("%s %s %s", m.profileLabel(project.Profile), mirror, project.Root))
 			} else {
 				tokens := "—"
 				if project.TokenSessions > 0 {
 					tokens = fmt.Sprintf("%s/%d", formatTokens(project.Tokens), project.TokenSessions)
 				}
-				rows = append(rows, fmt.Sprintf("%-12s sessions:%-5d active:%-3d tokens:%-10s %-14s %-14s %s",
-					project.Profile, project.Sessions, project.ActiveTasks, tokens, mirror,
-					project.GitBranch, project.Root))
+				rows = append(rows, fmt.Sprintf("%s sessions:%-5d active:%-3d tokens:%s %s %s %s",
+					fit(m.profileLabel(project.Profile), 12), project.Sessions, project.ActiveTasks, fit(tokens, 10), styledCell(mirror, 14),
+					fit(project.GitBranch, 14), project.Root))
 			}
 		}
 		return m.list(rows)
 	case 3:
 		rows := []string{}
 		for _, item := range m.snapshot.Sessions {
-			if !m.matches(item.Title, item.Preview, item.Profile, item.Project, item.Model) {
+			if !m.matches(item.Title, item.Preview, m.profileLabel(item.Profile), item.Project, item.Model) {
 				continue
 			}
 			tokens := "—"
@@ -264,28 +369,28 @@ func (m model) renderTab(zh bool) string {
 				tokens = formatTokens(item.Tokens)
 			}
 			if m.width < 70 {
-				rows = append(rows, fmt.Sprintf("%s %s %s %s", item.Profile, renderStatus(item.Status), item.ID, item.Title))
+				rows = append(rows, fmt.Sprintf("%s %s %s %s", m.profileLabel(item.Profile), renderStatus(item.Status), item.ID, item.Title))
 			} else {
 				archive := ""
 				if item.Archived {
 					archive = "archived"
 				}
-				rows = append(rows, fmt.Sprintf("%-12s %-18s %-9s %-8s %-14s %-10s %-8s %s %s",
-					item.Profile, renderStatus(item.Status), tokens, formatAge(item.UpdatedAt),
-					firstDisplay(item.Model, item.Source), item.GitBranch, archive, item.ID, item.Title))
+				rows = append(rows, fmt.Sprintf("%s %s %s %s %s %s %s %s %s",
+					fit(m.profileLabel(item.Profile), 12), styledCell(renderStatus(item.Status), 18), fit(tokens, 9), fit(formatAge(item.UpdatedAt), 8),
+					fit(firstDisplay(item.Model, item.Source), 14), fit(item.GitBranch, 10), fit(archive, 8), item.ID, item.Title))
 			}
 		}
 		return m.list(rows)
 	case 4:
 		rows := []string{}
 		for _, item := range m.snapshot.Tasks {
-			if !m.matches(item.Title, item.Profile, item.Project, item.Status) {
+			if !m.matches(item.Title, m.profileLabel(item.Profile), item.Project, item.Status) {
 				continue
 			}
 			if m.width < 70 {
-				rows = append(rows, fmt.Sprintf("%s %s %s", item.Profile, renderStatus(item.Status), item.Title))
+				rows = append(rows, fmt.Sprintf("%s %s %s", m.profileLabel(item.Profile), renderStatus(item.Status), item.Title))
 			} else {
-				rows = append(rows, fmt.Sprintf("%-12s %-18s %-6s %s", item.Profile, renderStatus(item.Status), formatAge(item.LastActivity), item.Title))
+				rows = append(rows, fmt.Sprintf("%s %s %s %s", fit(m.profileLabel(item.Profile), 12), styledCell(renderStatus(item.Status), 18), fit(formatAge(item.LastActivity), 6), item.Title))
 			}
 		}
 		return m.list(rows)
@@ -301,9 +406,9 @@ func (m model) renderTab(zh bool) string {
 			}
 			label := firstDisplay(item.Nickname, item.ID)
 			detail := firstDisplay(item.Role, item.Path, item.Project)
-			rows = append(rows, fmt.Sprintf("%s %-12s %-16s %-18s parent:%-12s task:%-12s %s%s",
-				tree, item.Profile, renderStatus(item.Status), label, item.ParentID,
-				item.TaskID, detail, flag))
+			rows = append(rows, fmt.Sprintf("%s %s %s %s parent:%s task:%s %s%s",
+				fit(tree, 17), fit(m.profileLabel(item.Profile), 12), styledCell(renderStatus(item.Status), 16), fit(label, 18), fit(item.ParentID, 12),
+				fit(item.TaskID, 12), detail, flag))
 		}
 		return m.list(rows)
 	}
@@ -324,7 +429,7 @@ func (m model) renderOverview(zh bool) string {
 	for i := 0; i < len(labels); i += columns {
 		var cells []string
 		for j := i; j < i+columns && j < len(labels); j++ {
-			cells = append(cells, fmt.Sprintf("%-14s %5d", labels[j], values[j]))
+			cells = append(cells, fmt.Sprintf("%s %5d", fit(labels[j], 14), values[j]))
 		}
 		rows = append(rows, strings.Join(cells, "  "))
 	}
@@ -352,7 +457,7 @@ func (m model) list(rows []string) string {
 	end := min(len(rows), start+available)
 	var output []string
 	for i := start; i < end; i++ {
-		line := truncate(rows[i], max(20, m.width))
+		line := styledCell(rows[i], max(1, m.width-2))
 		if i == m.cursor {
 			line = accentStyle.Render("› " + line)
 		} else {
@@ -428,15 +533,9 @@ func formatAge(value time.Time) string {
 	return fmt.Sprintf("%dd", int(duration.Hours()/24))
 }
 
-func truncate(value string, width int) string {
-	runes := []rune(value)
-	if len(runes) <= width {
-		return value
-	}
-	if width <= 1 {
-		return "…"
-	}
-	return string(runes[:width-1]) + "…"
+func styledCell(value string, width int) string {
+	value = ansi.Truncate(value, width, "…")
+	return value + strings.Repeat(" ", max(0, width-lipgloss.Width(value)))
 }
 
 func min(a, b int) int {

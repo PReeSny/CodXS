@@ -1,6 +1,7 @@
 package sharedmcp
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -151,4 +152,39 @@ func mustRead(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+func TestManagedBlockCannotOwnLocalTables(t *testing.T) {
+	dir := t.TempDir()
+	profile := filepath.Join(dir, "config.toml")
+	shared := filepath.Join(dir, "shared.toml")
+	const body = "[mcp_servers.demo]\nurl = 'https://example.invalid'\n"
+	const local = "\n[tui]\nscreen_reader_mode = false\n\n[projects.demo]\ntrust_level = 'trusted'\n"
+	mustWrite(t, shared, body)
+	header := func(s string) string { return "# hub-v1 " + hash([]byte(s)) + " false\n" }
+	for name, h := range map[string]string{
+		"native append before closing comment": header(body),
+		"foreign tables with matching digest":  header(body + local),
+		"legacy without digest":                "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			original := beginMarker + "\n" + h + body + local + endMarker + "\n"
+			mustWrite(t, profile, original)
+			for _, write := range []bool{false, true} {
+				if _, err := Sync(shared, profile, nil, write); !errors.Is(err, ErrConflict) || mustRead(t, profile) != original {
+					t.Fatalf("write=%t: expected conflict and unchanged bytes, got %v", write, err)
+				}
+			}
+			if CheckSourceMCP(dir) == nil {
+				t.Fatal("source silently discarded local tables")
+			}
+		})
+	}
+	for _, h := range []string{"", header(body)} {
+		repaired := local + beginMarker + "\n" + h + body + endMarker + "\n"
+		base, found, err := stripManagedBlock([]byte(repaired))
+		if err != nil || !found || string(base) != local {
+			t.Fatal("failed to preserve local settings", err)
+		}
+	}
 }

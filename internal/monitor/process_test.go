@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iamcc30/codexm/internal/appserver"
-	"github.com/iamcc30/codexm/internal/config"
+	"github.com/PReeSny/codxs/internal/appserver"
+	"github.com/PReeSny/codxs/internal/config"
 )
 
 func TestManagedRemoteProcessIsNotClassifiedAsUnmanaged(t *testing.T) {
@@ -37,7 +37,7 @@ func TestScannerFindsLegacyProcessAndExcludesManagedRemoteClient(t *testing.T) {
 	start := func(managed bool) *exec.Cmd {
 		cmd := exec.Command(executable, "-test.run=TestUnmanagedScannerHelperProcess", "--")
 		cmd.Env = append(os.Environ(),
-			"GO_WANT_CODEXM_SCANNER_HELPER=1",
+			"GO_WANT_CODXS_SCANNER_HELPER=1",
 			"CODEX_HOME="+profileHome,
 		)
 		if managed {
@@ -76,10 +76,10 @@ func TestScannerFindsLegacyProcessAndExcludesManagedRemoteClient(t *testing.T) {
 }
 
 func TestUnmanagedScannerHelperProcess(t *testing.T) {
-	if os.Getenv("GO_WANT_CODEXM_SCANNER_HELPER") != "1" {
+	if os.Getenv("GO_WANT_CODXS_SCANNER_HELPER") != "1" {
 		return
 	}
-	select {}
+	time.Sleep(time.Minute)
 }
 
 func TestEnvironmentAssignmentPositionHandlesSpacesAndBoundaries(t *testing.T) {

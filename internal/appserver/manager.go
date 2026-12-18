@@ -10,17 +10,17 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/PReeSny/codxs/internal/codex"
 	"github.com/gofrs/flock"
-	"github.com/iamcc30/codexm/internal/codex"
 	gprocess "github.com/shirou/gopsutil/v4/process"
 )
 
@@ -33,12 +33,23 @@ type Manager struct {
 }
 
 func (m *Manager) Supported(profileHome string) bool {
-	cmd := m.command("app-server", "--help")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return m.supported(ctx, profileHome)
+}
+
+func (m *Manager) supported(ctx context.Context, profileHome string) bool {
+	probe := func(args ...string) *exec.Cmd {
+		cmd := exec.CommandContext(ctx, m.Executable, append(append([]string(nil), m.argsPrefix...), args...)...)
+		cmd.WaitDelay = time.Second
+		return cmd
+	}
+	cmd := probe("app-server", "--help")
 	cmd.Env = setEnvironment(codex.EnvWithCodexHome(os.Environ(), profileHome), "RUST_LOG", "error")
 	if err := cmd.Run(); err != nil {
 		return false
 	}
-	cmd = m.command("--help")
+	cmd = probe("--help")
 	cmd.Env = setEnvironment(codex.EnvWithCodexHome(os.Environ(), profileHome), "RUST_LOG", "error")
 	output, err := cmd.Output()
 	return err == nil && strings.Contains(string(output), "--remote") &&
@@ -78,7 +89,13 @@ func (m *Manager) Start(ctx context.Context, profile, profileHome string) (Healt
 
 	health := m.Status(ctx, profile)
 	if health.Healthy {
+		if health.Home != profileHome {
+			return Health{}, errors.New("daemon home mismatch")
+		}
 		return health, nil
+	}
+	if health.PID == 0 && health.Error != "" {
+		return health, errors.New("unreadable daemon state; inspect before restart")
 	}
 	if health.Running {
 		return health, fmt.Errorf("app-server for profile %q is running but unhealthy; retry or stop it with --force before starting a replacement", profile)
@@ -114,22 +131,30 @@ func (m *Manager) Start(ctx context.Context, profile, profileHome string) (Healt
 	)
 	cmd.Env = setEnvironment(codex.EnvWithCodexHome(os.Environ(), profileHome), "RUST_LOG", "error")
 	cmd.Stdin = nil
-	cmd.Stdout = logFile
-	cmd.Stderr = logFile
+	cmd.Stdout = nil
+	cmd.Stderr = nil
 	configureDaemonCommand(cmd)
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
 		return Health{}, fmt.Errorf("start app-server: %w", err)
 	}
 	_ = logFile.Close()
-	state := State{
+	started := time.Now().UTC()
+	birth, err := birthID(cmd.Process.Pid)
+	if err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return Health{}, errors.New("cannot identify new daemon")
+	}
+	state := State{Birth: birth,
+		Home:         profileHome,
 		Profile:      profile,
 		PID:          cmd.Process.Pid,
 		Endpoint:     endpoint,
 		TokenFile:    tokenPath,
 		LogFile:      logPath,
 		CodexVersion: m.codexVersion(profileHome),
-		StartedAt:    time.Now().UTC(),
+		StartedAt:    started,
 	}
 	if err := m.writeState(state); err != nil {
 		_ = cmd.Process.Kill()
@@ -181,7 +206,7 @@ func (m *Manager) Status(ctx context.Context, profile string) Health {
 		health.Error = err.Error()
 		return health
 	}
-	client := http.Client{Timeout: time.Second}
+	client := http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
 		health.Error = err.Error()
@@ -218,8 +243,12 @@ func (m *Manager) Stop(ctx context.Context, profile string, force bool) error {
 		return err
 	}
 	if !processMatchesState(state) {
+		_ = os.Remove(filepath.Join(dir, "capability.token"))
 		_ = os.Remove(m.statePath(profile))
 		return nil
+	}
+	if state.Home != "" && state.TokenFile != filepath.Join(dir, "capability.token") {
+		return errors.New("unexpected capability path")
 	}
 	if !force {
 		inspectCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -252,6 +281,12 @@ func (m *Manager) Stop(ctx context.Context, profile string, force bool) error {
 			return fmt.Errorf("profile %q has %d active thread(s); use --force to stop", profile, active)
 		}
 	}
+	if state.Home != "" {
+		current, e := birthID(state.PID)
+		if e != nil || current != state.Birth {
+			return errors.New("daemon identity changed")
+		}
+	}
 	process, err := os.FindProcess(state.PID)
 	if err != nil {
 		return err
@@ -278,6 +313,7 @@ func (m *Manager) Stop(ctx context.Context, profile string, force bool) error {
 		}
 		_ = process.Kill()
 	}
+	_ = os.Remove(filepath.Join(dir, "capability.token"))
 	_ = os.Remove(m.statePath(profile))
 	return nil
 }
@@ -293,6 +329,13 @@ func (m *Manager) readState(profile string) (State, error) {
 	}
 	if state.Profile != profile || state.PID <= 0 || state.Endpoint == "" || state.TokenFile == "" {
 		return state, fmt.Errorf("incomplete runtime state for profile %q", profile)
+	}
+	if state.Home != "" && (state.Birth == "" || state.TokenFile != filepath.Join(m.profileDir(profile), "capability.token")) {
+		return State{}, errors.New("invalid capability location")
+	}
+	u, e := url.Parse(state.Endpoint)
+	if e != nil || u.Scheme != "ws" || u.Hostname() != "127.0.0.1" || u.Port() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return State{}, errors.New("invalid local endpoint")
 	}
 	return state, nil
 }
@@ -355,9 +398,19 @@ func secureWrite(path string, data []byte) error {
 	if err := secureDir(filepath.Dir(path)); err != nil {
 		return err
 	}
-	tmp := path + ".tmp-" + strconv.Itoa(os.Getpid())
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(path), ".runtime-*")
+	if err != nil {
 		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	_, err = f.Write(data)
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
 	}
 	if runtime.GOOS != "windows" {
 		_ = os.Chmod(tmp, 0o600)
@@ -385,6 +438,10 @@ func processMatchesState(state State) bool {
 	if !processRunning(state.PID) {
 		return false
 	}
+	if state.Birth != "" {
+		current, e := birthID(state.PID)
+		return e == nil && current == state.Birth
+	}
 	proc, err := gprocess.NewProcess(int32(state.PID))
 	if err != nil {
 		return runtime.GOOS == "windows"
@@ -394,6 +451,9 @@ func processMatchesState(state State) bool {
 		return true
 	}
 	created := time.UnixMilli(createdMillis)
+	if state.Home != "" {
+		return state.StartedAt.UnixMilli() == createdMillis
+	}
 	delta := state.StartedAt.Sub(created)
 	if delta < 0 {
 		delta = -delta

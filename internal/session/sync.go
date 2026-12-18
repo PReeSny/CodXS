@@ -48,7 +48,7 @@ func (e *ConflictError) Error() string {
 	for _, conflict := range e.Conflicts {
 		ids = append(ids, conflict.SessionID)
 	}
-	return fmt.Sprintf("session conflict detected for %s; resolve with `codexm session resolve --use project|profile SESSION_ID`", strings.Join(ids, ", "))
+	return fmt.Sprintf("session conflict detected for %s; resolve with `codxs session resolve --use project|profile SESSION_ID`", strings.Join(ids, ", "))
 }
 
 type registration struct {

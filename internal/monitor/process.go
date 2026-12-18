@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/iamcc30/codexm/internal/appserver"
-	"github.com/iamcc30/codexm/internal/config"
+	"github.com/PReeSny/codxs/internal/appserver"
+	"github.com/PReeSny/codxs/internal/config"
 	"github.com/shirou/gopsutil/v4/process"
 )
 
@@ -160,4 +160,15 @@ func formatPID(pid int) string {
 		pid /= 10
 	}
 	return string(buf[i:])
+}
+
+// ExternalPIDs reports only processes with an exact, readable profile home.
+func ExternalPIDs(name string, p config.Profile, managedPID int) []int {
+	cfg := config.New()
+	cfg.Profiles[name] = p
+	ids := []int{}
+	for _, task := range scanUnmanaged(cfg, map[int]bool{managedPID: true}) {
+		ids = append(ids, task.PID)
+	}
+	return ids
 }

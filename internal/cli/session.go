@@ -8,8 +8,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/iamcc30/codexm/internal/config"
-	"github.com/iamcc30/codexm/internal/session"
+	"github.com/PReeSny/codxs/internal/config"
+	"github.com/PReeSny/codxs/internal/session"
 )
 
 func (a *App) cmdSession(args []string) int {
@@ -39,15 +39,15 @@ func (a *App) printSessionHelp() {
 	fmt.Fprint(a.Out, `Manage portable Codex session mirrors for a project.
 
 Usage:
-  codexm session init [--project PATH] [--profile PROFILE] [--import-existing]
-  codexm session sync [--project PATH] [--profile PROFILE]
-  codexm session status [--project PATH] [--profile PROFILE]
-  codexm session resolve [--project PATH] [--profile PROFILE] --use project|profile SESSION_ID
-  codexm session audit [--project PATH] [--strict] [--json] [--max-file-size-mb N]
+  codxs session init [--project PATH] [--profile PROFILE] [--import-existing]
+  codxs session sync [--project PATH] [--profile PROFILE]
+  codxs session status [--project PATH] [--profile PROFILE]
+  codxs session resolve [--project PATH] [--profile PROFILE] --use project|profile SESSION_ID
+  codxs session audit [--project PATH] [--strict] [--json] [--max-file-size-mb N]
 
 Project session management is opt-in. Session JSONL may contain prompts, command
 output, absolute paths, and secrets. Prefer a private repository and review
-.codexm/ before committing it.
+.codxs/ before committing it.
 `)
 }
 
@@ -62,7 +62,7 @@ func (a *App) cmdSessionAudit(args []string) int {
 		return 2
 	}
 	if fs.NArg() != 0 || *maxMiB <= 0 {
-		fmt.Fprintln(a.Err, "usage: codexm session audit [--project PATH] [--strict] [--json] [--max-file-size-mb N]")
+		fmt.Fprintln(a.Err, "usage: codxs session audit [--project PATH] [--strict] [--json] [--max-file-size-mb N]")
 		return 2
 	}
 	path := *projectPath
@@ -109,7 +109,7 @@ func (a *App) cmdSessionInit(args []string) int {
 		return 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(a.Err, "usage: codexm session init [--project PATH] [--profile PROFILE] [--import-existing]")
+		fmt.Fprintln(a.Err, "usage: codxs session init [--project PATH] [--profile PROFILE] [--import-existing]")
 		return 2
 	}
 	root := *projectPath
@@ -146,7 +146,7 @@ func (a *App) cmdSessionInit(args []string) int {
 		verb = "Already initialized"
 	}
 	fmt.Fprintf(a.Out, "%s project session mirror %s (project_id=%s)\n", verb, root, result.Project.ProjectID)
-	fmt.Fprintln(a.Out, "Warning: .codexm contains unencrypted session transcripts; review it before committing and prefer a private repository.")
+	fmt.Fprintln(a.Out, "Warning: .codxs contains unencrypted session transcripts; review it before committing and prefer a private repository.")
 	a.printSessionResult(result.Sync)
 	return 0
 }
@@ -164,7 +164,7 @@ func (a *App) cmdSessionSync(args []string, dryRun bool) int {
 		return 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintf(a.Err, "usage: codexm %s [--project PATH] [--profile PROFILE]\n", name)
+		fmt.Fprintf(a.Err, "usage: codxs %s [--project PATH] [--profile PROFILE]\n", name)
 		return 2
 	}
 	path := *projectPath
@@ -217,7 +217,7 @@ func (a *App) cmdSessionResolve(args []string) int {
 		return 2
 	}
 	if fs.NArg() != 1 || (*use != "project" && *use != "profile") {
-		fmt.Fprintln(a.Err, "usage: codexm session resolve [--project PATH] [--profile PROFILE] --use project|profile SESSION_ID")
+		fmt.Fprintln(a.Err, "usage: codxs session resolve [--project PATH] [--profile PROFILE] --use project|profile SESSION_ID")
 		return 2
 	}
 	path := *projectPath
@@ -278,9 +278,9 @@ func (a *App) printSessionResult(result session.Result) {
 	if len(result.Actions) == 0 && len(result.Conflicts) == 0 && result.Ignored == 0 {
 		return
 	}
-	prefix := "codexm: session sync"
+	prefix := "CodXS: session sync"
 	if result.DryRun {
-		prefix = "codexm: session status"
+		prefix = "CodXS: session status"
 	}
 	fmt.Fprintf(a.Out, "%s: import=%d export=%d update-project=%d update-profile=%d delete-project=%d delete-profile=%d ignored=%d\n",
 		prefix, result.Imported, result.Exported, result.UpdatedProject, result.UpdatedProfile,

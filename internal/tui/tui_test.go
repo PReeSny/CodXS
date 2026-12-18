@@ -4,16 +4,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PReeSny/codxs/internal/monitor"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/iamcc30/codexm/internal/monitor"
 )
 
 func TestModelResizeNavigationAndNarrowRendering(t *testing.T) {
 	input := newModelForTest()
 	updated, _ := input.Update(tea.WindowSizeMsg{Width: 42, Height: 10})
 	m := updated.(model)
-	if view := m.View(); !strings.Contains(view, "codexm") || !strings.Contains(view, "Profiles") {
+	if view := m.View(); !strings.Contains(view, "CodXS") || !strings.Contains(view, "Profiles") {
 		t.Fatalf("narrow overview did not render: %q", view)
 	}
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'4'}})
@@ -85,4 +85,33 @@ func textInputForTest() textinput.Model {
 	input := textinput.New()
 	input.Placeholder = "filter"
 	return input
+}
+
+func TestMonitorSearchScopeAndEscape(t *testing.T) {
+	m := newModelForTest()
+	key := func(k tea.KeyMsg) { next, _ := m.Update(k); m = next.(model) }
+	slash := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}}
+	for i := 0; i < 6; i++ {
+		m.tab = i
+		key(slash)
+		if m.filtering != (i == 3 || i == 4) {
+			t.Fatal(i)
+		}
+		if m.filtering {
+			key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("nothing")})
+			key(tea.KeyMsg{Type: tea.KeyEsc})
+			if m.filter.Value() != "" {
+				t.Fatal("cancel")
+			}
+		}
+	}
+}
+
+func TestDashboardIdentityIsPrivate(t *testing.T) {
+	p := synthetic(t)
+	rows := []monitor.Account{{Profile: "alpha", LoggedIn: true, Email: "sample@example.invalid"}}
+	got := DashboardAccounts(p.cfg, rows)
+	if got[0].Email != "" || strings.Contains(got[0].Label, rows[0].Email) || !strings.Contains(got[0].Label, "••") || rows[0].Email == "" {
+		t.Fatal("dashboard privacy")
+	}
 }

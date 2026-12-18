@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/iamcc30/codexm/internal/monitor"
+	"github.com/PReeSny/codxs/internal/monitor"
 )
 
 type sessionPage struct {

@@ -21,7 +21,7 @@ func TestInitIsIdempotentFindsNearestProjectAndPreservesAttributes(t *testing.T)
 	outer := filepath.Join(base, "outer")
 	inner := filepath.Join(outer, "packages", "inner")
 	mustMkdir(t, inner)
-	mustWriteFile(t, filepath.Join(outer, ".codexm", ".gitattributes"), "*.bin binary\n")
+	mustWriteFile(t, filepath.Join(outer, ".codxs", ".gitattributes"), "*.bin binary\n")
 	manager := filepath.Join(base, "manager")
 
 	first, err := Init(InitOptions{ProjectRoot: outer, ManagerHome: manager})
@@ -35,7 +35,7 @@ func TestInitIsIdempotentFindsNearestProjectAndPreservesAttributes(t *testing.T)
 	if !first.Created || second.Created || first.Project.ProjectID != second.Project.ProjectID {
 		t.Fatalf("init is not idempotent: first=%+v second=%+v", first, second)
 	}
-	attrs := string(mustReadFile(t, filepath.Join(outer, ".codexm", ".gitattributes")))
+	attrs := string(mustReadFile(t, filepath.Join(outer, ".codxs", ".gitattributes")))
 	if !strings.Contains(attrs, "*.bin binary") || strings.Count(attrs, attributesBegin) != 1 {
 		t.Fatalf("attributes were not preserved: %s", attrs)
 	}
@@ -68,7 +68,7 @@ func TestInitDefaultsEmptyAndImportExistingIsExplicit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if files, _ := filepath.Glob(filepath.Join(root, ".codexm", "metadata", "*.json")); len(files) != 0 {
+	if files, _ := filepath.Glob(filepath.Join(root, ".codxs", "metadata", "*.json")); len(files) != 0 {
 		t.Fatalf("default init imported existing sessions: %v", files)
 	}
 	if _, err := Init(InitOptions{
@@ -79,7 +79,7 @@ func TestInitDefaultsEmptyAndImportExistingIsExplicit(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".codexm", "metadata", testSessionA+".json")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, ".codxs", "metadata", testSessionA+".json")); err != nil {
 		t.Fatalf("explicit import did not create metadata: %v (project=%+v)", err, result.Project)
 	}
 }
@@ -167,7 +167,7 @@ func TestSyncPrefixConflictResolveArchiveNameAndTombstone(t *testing.T) {
 		t.Fatalf("profile append did not win: %+v %v", result, err)
 	}
 
-	projectPath := findSingleRollout(t, filepath.Join(root, ".codexm", "sessions"))
+	projectPath := findSingleRollout(t, filepath.Join(root, ".codxs", "sessions"))
 	projectLines := readPlainLines(t, projectPath)
 	profileLines := append([][]byte(nil), projectLines[:len(projectLines)-1]...)
 	profileLines = append(profileLines, mustJSON(t, map[string]any{"type": "event_msg", "payload": map[string]any{"message": "other branch"}}))
@@ -202,7 +202,7 @@ func TestSyncPrefixConflictResolveArchiveNameAndTombstone(t *testing.T) {
 		t.Fatalf("archive/name did not round trip: %+v %v", result, err)
 	}
 	var metadata Metadata
-	if err := readJSON(filepath.Join(root, ".codexm", "metadata", testSessionA+".json"), &metadata); err != nil {
+	if err := readJSON(filepath.Join(root, ".codxs", "metadata", testSessionA+".json"), &metadata); err != nil {
 		t.Fatal(err)
 	}
 	if !metadata.Archived || metadata.Name != "renamed" {
@@ -216,7 +216,7 @@ func TestSyncPrefixConflictResolveArchiveNameAndTombstone(t *testing.T) {
 	if err != nil || result.DeletedProject != 1 {
 		t.Fatalf("profile deletion did not create tombstone: %+v %v", result, err)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".codexm", "tombstones", testSessionA+".json")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, ".codxs", "tombstones", testSessionA+".json")); err != nil {
 		t.Fatalf("tombstone missing: %v", err)
 	}
 
@@ -247,7 +247,7 @@ func TestZstandardRoundTripAndValidationFailures(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if path := findSingleRollout(t, filepath.Join(root, ".codexm", "sessions")); !strings.HasSuffix(path, ".zst") {
+	if path := findSingleRollout(t, filepath.Join(root, ".codxs", "sessions")); !strings.HasSuffix(path, ".zst") {
 		t.Fatalf("compressed extension was not preserved: %s", path)
 	}
 
@@ -276,8 +276,8 @@ func TestZstandardRoundTripAndValidationFailures(t *testing.T) {
 
 	t.Run("unknown project version", func(t *testing.T) {
 		other := filepath.Join(t.TempDir(), "project")
-		mustMkdir(t, filepath.Join(other, ".codexm"))
-		mustWriteFile(t, filepath.Join(other, ".codexm", "project.json"),
+		mustMkdir(t, filepath.Join(other, ".codxs"))
+		mustWriteFile(t, filepath.Join(other, ".codxs", "project.json"),
 			`{"format_version":99,"project_id":"11111111-1111-4111-8111-111111111111","initialized_at":"2026-01-01T00:00:00Z"}`)
 		if _, _, err := FindProject(other); err == nil || !strings.Contains(err.Error(), "unsupported") {
 			t.Fatalf("unknown project version accepted: %v", err)
@@ -308,7 +308,7 @@ func TestZstandardRoundTripAndValidationFailures(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		metadataPath := filepath.Join(unsafeRoot, ".codexm", "metadata", testSessionB+".json")
+		metadataPath := filepath.Join(unsafeRoot, ".codxs", "metadata", testSessionB+".json")
 		var metadata Metadata
 		if err := readJSON(metadataPath, &metadata); err != nil {
 			t.Fatal(err)
@@ -391,7 +391,7 @@ func TestAuditDetectsSecretsLargeFilesAndUnmappedCWDWithoutLeakingValues(t *test
 	if _, err := Init(InitOptions{ProjectRoot: root, ProfileHome: profile, ManagerHome: manager, ImportExisting: true}); err != nil {
 		t.Fatal(err)
 	}
-	metadataPath := filepath.Join(root, ".codexm", "metadata", testSessionA+".json")
+	metadataPath := filepath.Join(root, ".codxs", "metadata", testSessionA+".json")
 	var metadata Metadata
 	if err := readJSON(metadataPath, &metadata); err != nil {
 		t.Fatal(err)
@@ -445,7 +445,7 @@ func TestAuditScansSessionMetadataWithoutLeakingSecret(t *testing.T) {
 	if _, err := Init(InitOptions{ProjectRoot: root, ProfileHome: profile, ManagerHome: filepath.Join(base, "manager"), ImportExisting: true}); err != nil {
 		t.Fatal(err)
 	}
-	metadataPath := filepath.Join(root, ".codexm", "metadata", testSessionA+".json")
+	metadataPath := filepath.Join(root, ".codxs", "metadata", testSessionA+".json")
 	var metadata Metadata
 	if err := readJSON(metadataPath, &metadata); err != nil {
 		t.Fatal(err)
@@ -561,7 +561,7 @@ func appendJSONLine(t *testing.T, path string, value any) {
 
 func copyProjectMirror(t *testing.T, source, target string) {
 	t.Helper()
-	err := filepath.Walk(filepath.Join(source, ".codexm"), func(path string, info os.FileInfo, err error) error {
+	err := filepath.Walk(filepath.Join(source, ".codxs"), func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}

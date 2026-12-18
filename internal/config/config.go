@@ -2,6 +2,8 @@ package config
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,22 +17,92 @@ import (
 	"github.com/gofrs/flock"
 )
 
-const CurrentVersion = 2
+const CurrentVersion = 3
 
-const configLockTimeout = 10 * time.Second
+const configLockTimeout = 45 * time.Second
 
 type Profile struct {
+	DisplayName string `json:"display_name,omitempty"`
+	Group       string `json:"group,omitempty"`
+	StartDir    string `json:"start_dir,omitempty"`
+
+	Preferences
+	ID       string `json:"id"`
+	External bool   `json:"external,omitempty"`
+	Identity string `json:"directory_id,omitempty"`
+
 	CodexHome          string   `json:"codex_home"`
 	Description        string   `json:"description,omitempty"`
 	CreatedAt          string   `json:"created_at"`
 	ExcludedMCPServers []string `json:"excluded_mcp_servers,omitempty"`
 }
 
+type Sharing struct {
+	// Older source policies were enabled implicitly. Keep a disabled policy
+	// non-nil so pausing distribution cannot turn legacy inheritance back on.
+	Disabled bool `json:"disabled,omitempty"`
+	// External recipients are opt-in, by immutable registration ID.
+	Recipients map[string]bool `json:"recipients,omitempty"`
+	// Managed destinations default to included. External consent is separate.
+	Excluded                    map[string]bool `json:"excluded,omitempty"`
+	SourceID                    string
+	MCP, Skills, Auto, Approved bool
+	Status, Last                string
+	Published                   map[string]string
+}
+
+// Registration IDs are opaque. Never interpret an unknown ID as a name or a default.
+func (c *Config) NameByID(id string) (string, error) {
+	if id == "" {
+		return "", errors.New("workspace ID is required")
+	}
+	found := ""
+	for name, pr := range c.Profiles {
+		if pr.ID != id {
+			continue
+		}
+		if found != "" {
+			return "", errors.New("ambiguous workspace ID")
+		}
+		found = name
+	}
+	if found == "" {
+		return "", errors.New("unknown workspace ID")
+	}
+	return found, nil
+}
+
+func (c *Config) SharingSource() string {
+	if c.Sharing != nil && c.Sharing.SourceID != "" {
+		for name, pr := range c.Profiles {
+			if pr.ID == c.Sharing.SourceID {
+				return name
+			}
+		}
+	}
+	return ""
+}
+
+// AccountOpening stores opaque registration/workspace references for the TUI.
+type AccountOpening struct {
+	Started   int64  `json:"started,omitempty"`
+	Mode      string `json:"mode,omitempty"`
+	Preferred string `json:"preferred,omitempty"`
+	Last      string `json:"last,omitempty"`
+}
+
 type Config struct {
-	Version        int                `json:"version"`
-	DefaultProfile string             `json:"default_profile,omitempty"`
-	Profiles       map[string]Profile `json:"profiles"`
-	Bindings       map[string]string  `json:"bindings"`
+	Expanded      map[string]bool `json:"expanded,omitempty"`
+	LastWorkspace string          `json:"last_workspace,omitempty"`
+	LastStarted   int64           `json:"last_started,omitempty"`
+
+	AccountNames    map[string]string         `json:"account_names,omitempty"`
+	AccountOpenings map[string]AccountOpening `json:"account_openings,omitempty"`
+	Sharing         *Sharing                  `json:"sharing,omitempty"`
+	Version         int                       `json:"version"`
+	DefaultProfile  string                    `json:"default_profile,omitempty"`
+	Profiles        map[string]Profile        `json:"profiles"`
+	Bindings        map[string]string         `json:"bindings"`
 }
 
 func New() *Config {
@@ -41,8 +113,13 @@ func New() *Config {
 	}
 }
 
+// DataRoot returns the CodXS store for a given installation method.
+func DataRoot(base string, suffix ...string) string {
+	return filepath.Join(append([]string{base, "codxs"}, suffix...)...)
+}
+
 func ManagerConfigDir() (string, error) {
-	if custom := strings.TrimSpace(os.Getenv("CODEXM_HOME")); custom != "" {
+	if custom := strings.TrimSpace(os.Getenv("CODXS_HOME")); custom != "" {
 		return filepath.Abs(expandHome(custom))
 	}
 	home, err := os.UserHomeDir()
@@ -52,21 +129,21 @@ func ManagerConfigDir() (string, error) {
 	switch runtime.GOOS {
 	case "windows":
 		if appData := os.Getenv("APPDATA"); appData != "" {
-			return filepath.Join(appData, "codexm"), nil
+			return DataRoot(appData), nil
 		}
-		return filepath.Join(home, "AppData", "Roaming", "codexm"), nil
+		return DataRoot(filepath.Join(home, "AppData", "Roaming")), nil
 	case "darwin":
-		return filepath.Join(home, "Library", "Application Support", "codexm"), nil
+		return DataRoot(filepath.Join(home, "Library", "Application Support")), nil
 	default:
 		if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-			return filepath.Join(xdg, "codexm"), nil
+			return DataRoot(xdg), nil
 		}
-		return filepath.Join(home, ".config", "codexm"), nil
+		return DataRoot(filepath.Join(home, ".config")), nil
 	}
 }
 
 func ProfilesDataDir() (string, error) {
-	if custom := strings.TrimSpace(os.Getenv("CODEXM_PROFILES_HOME")); custom != "" {
+	if custom := strings.TrimSpace(os.Getenv("CODXS_PROFILES_HOME")); custom != "" {
 		return filepath.Abs(expandHome(custom))
 	}
 	home, err := os.UserHomeDir()
@@ -76,16 +153,16 @@ func ProfilesDataDir() (string, error) {
 	switch runtime.GOOS {
 	case "windows":
 		if local := os.Getenv("LOCALAPPDATA"); local != "" {
-			return filepath.Join(local, "codexm", "profiles"), nil
+			return DataRoot(local, "profiles"), nil
 		}
-		return filepath.Join(home, "AppData", "Local", "codexm", "profiles"), nil
+		return DataRoot(filepath.Join(home, "AppData", "Local"), "profiles"), nil
 	case "darwin":
-		return filepath.Join(home, "Library", "Application Support", "codexm", "profiles"), nil
+		return DataRoot(filepath.Join(home, "Library", "Application Support"), "profiles"), nil
 	default:
 		if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
-			return filepath.Join(xdg, "codexm", "profiles"), nil
+			return DataRoot(xdg, "profiles"), nil
 		}
-		return filepath.Join(home, ".local", "share", "codexm", "profiles"), nil
+		return DataRoot(filepath.Join(home, ".local", "share"), "profiles"), nil
 	}
 }
 
@@ -94,10 +171,29 @@ func ConfigPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	dir, err = NativePath(dir)
+	if err != nil {
+		return "", err
+	}
 	return filepath.Join(dir, "config.json"), nil
 }
 
 func SharedCodexHome() (string, error) {
+	if root := os.Getenv("CODXS_CATALOG_HOME"); root != "" {
+		dir, e := NativePath(root)
+		if e != nil {
+			return "", e
+		}
+		if _, err := os.Lstat(filepath.Join(dir, "auth.json")); !os.IsNotExist(err) {
+			return "", errors.New("catalog cannot be an authentication home")
+		}
+		if active := os.Getenv("CODEX_HOME"); active != "" {
+			if home, err := NativePath(active); err == nil && strings.EqualFold(dir, home) {
+				return "", errors.New("catalog cannot be an active home")
+			}
+		}
+		return dir, nil
+	}
 	dir, err := ManagerConfigDir()
 	if err != nil {
 		return "", err
@@ -150,10 +246,19 @@ func loadPath(path string) (*Config, error) {
 	if cfg.Bindings == nil {
 		cfg.Bindings = map[string]string{}
 	}
-	for name := range cfg.Profiles {
+	for name, p := range cfg.Profiles {
+		if err := p.Preferences.Validate(); err != nil {
+			return nil, err
+		}
+		if p.ID == "" {
+			return nil, errors.New("unidentified legacy registry: use a new CODXS_HOME and explicit imports")
+		}
 		if err := ValidateProfileName(name); err != nil {
 			return nil, fmt.Errorf("invalid profile in config: %w", err)
 		}
+	}
+	if err := validateHomes(cfg); err != nil {
+		return nil, err
 	}
 	return cfg, nil
 }
@@ -171,11 +276,12 @@ func Save(cfg *Config) error {
 	return savePath(path, cfg)
 }
 
-// Update serializes a complete load-modify-save transaction across codexm
+// Update serializes a complete load-modify-save transaction across CodXS
 // processes. Callers should use Update instead of a separate Load and Save
 // whenever they mutate configuration, otherwise concurrent commands can lose
 // each other's changes even when each individual rename is atomic.
-func Update(mutate func(*Config) error) error {
+func Update(mutate func(*Config) error) error { return Transaction(false, mutate) }
+func Transaction(preview bool, mutate func(*Config) error) error {
 	if mutate == nil {
 		return errors.New("config update function is required")
 	}
@@ -194,6 +300,9 @@ func Update(mutate func(*Config) error) error {
 	}
 	if err := mutate(cfg); err != nil {
 		return err
+	}
+	if preview {
+		return nil
 	}
 	return savePath(path, cfg)
 }
@@ -231,6 +340,9 @@ func lockConfigMode(path string, shared bool) (func(), error) {
 
 func savePath(path string, cfg *Config) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	if err := validateHomes(cfg); err != nil {
 		return err
 	}
 	cfg.Version = CurrentVersion
@@ -276,7 +388,7 @@ func ValidateProfileName(name string) error {
 	if name == "" {
 		return errors.New("profile name cannot be empty")
 	}
-	if name == "." || name == ".." {
+	if strings.HasPrefix(name, "-") || strings.HasSuffix(name, ".") || !filepath.IsLocal(name) {
 		return fmt.Errorf("invalid profile name %q: dot path segments are not allowed", name)
 	}
 	for _, r := range name {
@@ -355,7 +467,9 @@ func ResolveProfile(cfg *Config, path string) (string, string, bool) {
 }
 
 func NewProfile(home, description string) Profile {
-	return Profile{
+	var b [16]byte
+	rand.Read(b[:])
+	return Profile{ID: hex.EncodeToString(b[:]),
 		CodexHome:   home,
 		Description: strings.TrimSpace(description),
 		CreatedAt:   time.Now().UTC().Format(time.RFC3339),

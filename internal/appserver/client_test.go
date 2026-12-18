@@ -217,6 +217,16 @@ func TestReadOnlyMethodsUseProtocolParamsAndLoadedThreadPagination(t *testing.T)
 				if string(request.Params) != "null" {
 					failures <- request.Method + " params were " + string(request.Params)
 				}
+			case "model/list":
+				var params struct{ Cursor string }
+				if err := json.Unmarshal(request.Params, &params); err != nil {
+					failures <- "invalid model params"
+				}
+				if params.Cursor == "" {
+					result = map[string]any{"data": []any{map[string]any{"id": "one", "supportedReasoningEfforts": []any{map[string]any{"reasoningEffort": "high"}}}}, "nextCursor": "next"}
+				} else {
+					result = map[string]any{"data": []any{map[string]any{"id": "two"}}}
+				}
 			case "thread/loaded/list":
 				var params struct {
 					Cursor string `json:"cursor"`
@@ -243,6 +253,10 @@ func TestReadOnlyMethodsUseProtocolParamsAndLoadedThreadPagination(t *testing.T)
 		t.Fatal(err)
 	}
 	defer client.Close()
+	models, err := client.Models(ctx)
+	if err != nil || len(models) != 2 || models[1].ID != "two" || len(models[0].Efforts) != 1 || models[0].Efforts[0].Effort != "high" {
+		t.Fatalf("models %v: %v", models, err)
+	}
 	if _, err := client.RateLimits(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -275,4 +289,29 @@ func errorsAs(err error, target **RPCError) bool {
 		*target = rpc
 	}
 	return ok
+}
+
+func TestQuotaWindows(t *testing.T) {
+	var r RateLimitsResponse
+	err := json.Unmarshal([]byte(`{"rateLimits":{"primary":{"usedPercent":27,"resetsAt":1700000000,"windowDurationMins":300},"secondary":{"usedPercent":0}},"rateLimitsByLimitId":{"other":{"secondary":{"usedPercent":81}}}}`), &r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := r.RateLimits.Quota()
+	if q.Primary.Used != 27 || *q.Primary.Minutes != 300 || *q.Primary.UTC != "2023-11-14T22:13:20Z" || q.Secondary.UTC != nil || q.Secondary.Reset != nil {
+		t.Fatal(q)
+	}
+	other := r.RateLimitsByLimitID["other"].Quota()
+	if other.Primary != nil || other.Secondary.Used != 81 {
+		t.Fatal(other)
+	}
+}
+
+func TestRejectIncompleteUsage(t *testing.T) {
+	for _, raw := range []string{`{}`, `{"usedPercent":null}`, `{"usedPercent":-1}`} {
+		var window RateLimitWindow
+		if json.Unmarshal([]byte(raw), &window) == nil {
+			t.Fatal("missing reading accepted", raw)
+		}
+	}
 }

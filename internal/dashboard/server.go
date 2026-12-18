@@ -16,7 +16,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
-	"net/url"
+
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,7 +24,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/iamcc30/codexm/internal/monitor"
+	"github.com/PReeSny/codxs/internal/monitor"
 )
 
 //go:embed static/*
@@ -37,6 +37,7 @@ type Options struct {
 	RotateToken bool
 	RuntimeHome string
 	OnReady     func(accessURL string)
+	Accounts    func([]monitor.Account) []monitor.Account
 }
 
 type Server struct {
@@ -89,7 +90,7 @@ func (s *Server) Run(ctx context.Context) (string, error) {
 		displayHost = net.JoinHostPort(host, port)
 	}
 	baseURL := scheme + "://" + displayHost
-	accessURL := baseURL + "/?token=" + url.QueryEscape(s.token)
+	accessURL := baseURL
 	server := &http.Server{
 		Handler:           s.handler(),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -142,17 +143,14 @@ func (s *Server) root(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if token := r.URL.Query().Get("token"); token != "" {
-		if subtleEqual(token, s.token) {
-			s.setCookie(w)
-			http.Redirect(w, r, "/", http.StatusSeeOther)
+	if !s.authenticated(r) {
+		if r.URL.Path != "/" || r.URL.RawQuery != "" {
+			http.Error(w, "authentication required", http.StatusUnauthorized)
 			return
 		}
-		http.Error(w, "invalid dashboard token", http.StatusUnauthorized)
-		return
-	}
-	if !s.authenticated(r) {
-		http.Error(w, "dashboard authentication required; open the tokenized URL printed by codexm", http.StatusUnauthorized)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, "<form method='post' action='/auth'><label>Local access token <input type='password' name='token' autocomplete='off'></label><button>Open</button></form>")
 		return
 	}
 	path := "static/index.html"
@@ -179,7 +177,8 @@ func (s *Server) root(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) {
-	if !subtleEqual(r.URL.Query().Get("token"), s.token) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1024)
+	if r.Method != http.MethodPost || !subtleEqual(r.PostFormValue("token"), s.token) {
 		http.Error(w, "invalid dashboard token", http.StatusUnauthorized)
 		return
 	}
@@ -190,7 +189,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) {
 func (s *Server) snapshot(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(webSnapshot(s.store.Snapshot()))
+	_ = json.NewEncoder(w).Encode(s.webSnapshot(s.store.Snapshot()))
 }
 
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
@@ -214,7 +213,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			data, err := json.Marshal(webSnapshot(snapshot))
+			data, err := json.Marshal(s.webSnapshot(snapshot))
 			if err != nil {
 				continue
 			}
@@ -227,7 +226,11 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func webSnapshot(snapshot monitor.Snapshot) monitor.Snapshot {
+func (s *Server) webSnapshot(snapshot monitor.Snapshot) monitor.Snapshot {
+	if s.opts.Accounts != nil {
+		snapshot.Accounts = s.opts.Accounts(snapshot.Accounts)
+	}
+
 	// Sessions have a dedicated filtered, sorted, paginated endpoint. Keeping
 	// them out of snapshot/SSE prevents a large history from being retransmitted
 	// on every two-second status update.
@@ -246,13 +249,13 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) authenticated(r *http.Request) bool {
-	cookie, err := r.Cookie("codexm_dashboard")
+	cookie, err := r.Cookie("codxs_dashboard")
 	return err == nil && subtleEqual(cookie.Value, s.token)
 }
 
 func (s *Server) setCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{
-		Name: "codexm_dashboard", Value: s.token, Path: "/",
+		Name: "codxs_dashboard", Value: s.token, Path: "/",
 		HttpOnly: true, Secure: s.opts.LAN, SameSite: http.SameSiteStrictMode,
 		MaxAge: 12 * 60 * 60,
 	})
@@ -317,7 +320,7 @@ func ensureCertificate(home, address string) (string, string, error) {
 	now := time.Now()
 	template := x509.Certificate{
 		SerialNumber: serial,
-		Subject:      pkix.Name{CommonName: "codexm dashboard"},
+		Subject:      pkix.Name{CommonName: "codxs dashboard"},
 		NotBefore:    now.Add(-time.Hour), NotAfter: now.Add(365 * 24 * time.Hour),
 		KeyUsage:    x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
@@ -403,9 +406,19 @@ func secureDir(path string) error {
 }
 
 func secureWrite(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(path), ".dashboard-*")
+	if err != nil {
 		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	_, err = f.Write(data)
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
 	}
 	if runtime.GOOS != "windows" {
 		_ = os.Chmod(tmp, 0o600)

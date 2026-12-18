@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/iamcc30/codexm/internal/appserver"
-	"github.com/iamcc30/codexm/internal/config"
+	"github.com/PReeSny/codxs/internal/appserver"
+	"github.com/PReeSny/codxs/internal/config"
 )
 
 const cliTestSessionID = "33333333-3333-4333-8333-333333333333"
@@ -25,8 +25,8 @@ func TestAddBindAndResolve(t *testing.T) {
 	if err := os.MkdirAll(project, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CODEXM_HOME", managerHome)
-	t.Setenv("CODEXM_PROFILES_HOME", profilesHome)
+	t.Setenv("CODXS_HOME", managerHome)
+	t.Setenv("CODXS_PROFILES_HOME", profilesHome)
 
 	var out bytes.Buffer
 	var errOut bytes.Buffer
@@ -64,15 +64,15 @@ func TestAddBindAndResolve(t *testing.T) {
 func TestMCPSyncAndExclusion(t *testing.T) {
 	managerHome := filepath.Join(t.TempDir(), "manager")
 	profilesHome := filepath.Join(t.TempDir(), "profiles")
-	t.Setenv("CODEXM_HOME", managerHome)
-	t.Setenv("CODEXM_PROFILES_HOME", profilesHome)
+	t.Setenv("CODXS_HOME", managerHome)
+	t.Setenv("CODXS_PROFILES_HOME", profilesHome)
 
 	var out bytes.Buffer
 	var errOut bytes.Buffer
 	app := New("test")
 	app.Out = &out
 	app.Err = &errOut
-	for _, name := range []string{"work", "personal"} {
+	for _, name := range []string{"work", "alpha"} {
 		if code := app.Run([]string{"add", name}); code != 0 {
 			t.Fatalf("add %s failed (%d): %s", name, code, errOut.String())
 		}
@@ -96,7 +96,7 @@ func TestMCPSyncAndExclusion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"work", "personal"} {
+	for _, name := range []string{"work", "alpha"} {
 		data, err := os.ReadFile(filepath.Join(cfg.Profiles[name].CodexHome, "config.toml"))
 		if err != nil {
 			t.Fatal(err)
@@ -106,40 +106,40 @@ func TestMCPSyncAndExclusion(t *testing.T) {
 		}
 	}
 
-	if code := app.Run([]string{"mcp", "exclude", "personal", "prod"}); code != 0 {
+	if code := app.Run([]string{"mcp", "exclude", "alpha", "prod"}); code != 0 {
 		t.Fatalf("exclude failed (%d): %s", code, errOut.String())
 	}
 	cfg, err = config.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	personalData, err := os.ReadFile(filepath.Join(cfg.Profiles["personal"].CodexHome, "config.toml"))
+	alphaData, err := os.ReadFile(filepath.Join(cfg.Profiles["alpha"].CodexHome, "config.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(personalData), "[mcp_servers.prod]") {
-		t.Fatalf("excluded server remains in profile: %s", personalData)
+	if strings.Contains(string(alphaData), "[mcp_servers.prod]") {
+		t.Fatalf("excluded server remains in profile: %s", alphaData)
 	}
-	if len(cfg.Profiles["personal"].ExcludedMCPServers) != 1 || cfg.Profiles["personal"].ExcludedMCPServers[0] != "prod" {
-		t.Fatalf("exclusion was not persisted: %+v", cfg.Profiles["personal"])
+	if len(cfg.Profiles["alpha"].ExcludedMCPServers) != 1 || cfg.Profiles["alpha"].ExcludedMCPServers[0] != "prod" {
+		t.Fatalf("exclusion was not persisted: %+v", cfg.Profiles["alpha"])
 	}
 
-	if code := app.Run([]string{"mcp", "include", "personal", "prod"}); code != 0 {
+	if code := app.Run([]string{"mcp", "include", "alpha", "prod"}); code != 0 {
 		t.Fatalf("include failed (%d): %s", code, errOut.String())
 	}
 	cfg, err = config.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	personalData, err = os.ReadFile(filepath.Join(cfg.Profiles["personal"].CodexHome, "config.toml"))
+	alphaData, err = os.ReadFile(filepath.Join(cfg.Profiles["alpha"].CodexHome, "config.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(personalData), "[mcp_servers.prod]") {
-		t.Fatalf("included server was not restored: %s", personalData)
+	if !strings.Contains(string(alphaData), "[mcp_servers.prod]") {
+		t.Fatalf("included server was not restored: %s", alphaData)
 	}
-	if len(cfg.Profiles["personal"].ExcludedMCPServers) != 0 {
-		t.Fatalf("exclusion was not removed: %+v", cfg.Profiles["personal"])
+	if len(cfg.Profiles["alpha"].ExcludedMCPServers) != 0 {
+		t.Fatalf("exclusion was not removed: %+v", cfg.Profiles["alpha"])
 	}
 }
 
@@ -155,8 +155,8 @@ func TestSessionRunSyncsAfterNonzeroExitAndConflictBlocksLaunch(t *testing.T) {
 	if err := os.MkdirAll(project, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CODEXM_HOME", managerHome)
-	t.Setenv("CODEXM_PROFILES_HOME", profilesHome)
+	t.Setenv("CODXS_HOME", managerHome)
+	t.Setenv("CODXS_PROFILES_HOME", profilesHome)
 	t.Setenv("FAKE_CODEX_MARKER", marker)
 
 	fakeCodex := filepath.Join(base, "fake-codex")
@@ -172,7 +172,7 @@ exit "${FAKE_CODEX_EXIT:-0}"
 	if err := os.WriteFile(fakeCodex, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CODEXM_CODEX_BIN", fakeCodex)
+	t.Setenv("CODXS_CODEX_BIN", fakeCodex)
 
 	var out bytes.Buffer
 	var errOut bytes.Buffer
@@ -190,7 +190,7 @@ exit "${FAKE_CODEX_EXIT:-0}"
 	if code := app.Run([]string{"run", "--project", project}); code != 7 {
 		t.Fatalf("Codex exit code was not preserved: %d, stderr=%s", code, errOut.String())
 	}
-	metadata := filepath.Join(project, ".codexm", "metadata", cliTestSessionID+".json")
+	metadata := filepath.Join(project, ".codxs", "metadata", cliTestSessionID+".json")
 	if _, err := os.Stat(metadata); err != nil {
 		t.Fatalf("post-run sync did not export session after nonzero exit: %v", err)
 	}
@@ -263,19 +263,19 @@ fi
 {
   printf 'args='
   printf '<%s>' "$@"
-  printf '\nmanaged=%s\ntoken_set=%s\n' "${CODEXM_MANAGED_REMOTE-}" "${CODEXM_APP_SERVER_TOKEN:+yes}"
+  printf '\nmanaged=%s\ntoken_set=%s\n' "${CODXS_MANAGED_REMOTE-}" "${CODXS_APP_SERVER_TOKEN:+yes}"
 } > "$FAKE_CODEX_RECORD"
 exit "${FAKE_CODEX_EXIT:-0}"
 `
 	if err := os.WriteFile(fakeCodex, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CODEXM_HOME", managerHome)
-	t.Setenv("CODEXM_PROFILES_HOME", profilesHome)
-	t.Setenv("CODEXM_CODEX_BIN", fakeCodex)
+	t.Setenv("CODXS_HOME", managerHome)
+	t.Setenv("CODXS_PROFILES_HOME", profilesHome)
+	t.Setenv("CODXS_CODEX_BIN", fakeCodex)
 	t.Setenv("FAKE_CODEX_TEST_BINARY", os.Args[0])
 	t.Setenv("FAKE_CODEX_RECORD", record)
-	t.Setenv("GO_WANT_CODEXM_CLI_APP_HELPER", "1")
+	t.Setenv("GO_WANT_CODXS_CLI_APP_HELPER", "1")
 
 	var out bytes.Buffer
 	var errOut bytes.Buffer
@@ -308,7 +308,7 @@ exit "${FAKE_CODEX_EXIT:-0}"
 		t.Fatal(err)
 	}
 	for _, expected := range []string{
-		"<--remote>", "<--remote-auth-token-env>", "<CODEXM_APP_SERVER_TOKEN>",
+		"<--remote>", "<--remote-auth-token-env>", "<CODXS_APP_SERVER_TOKEN>",
 		"<--cd><" + normalizedProject + ">", "<resume><--last>", "managed=1", "token_set=yes",
 	} {
 		if !strings.Contains(managedText, expected) {
@@ -338,7 +338,7 @@ exit "${FAKE_CODEX_EXIT:-0}"
 }
 
 func TestCLIManagedAppServerHelperProcess(t *testing.T) {
-	if os.Getenv("GO_WANT_CODEXM_CLI_APP_HELPER") != "1" {
+	if os.Getenv("GO_WANT_CODXS_CLI_APP_HELPER") != "1" {
 		return
 	}
 	listen := ""
@@ -375,13 +375,13 @@ func TestSessionShellWarnsAndUninitializedRunRemainsCompatible(t *testing.T) {
 	if err := os.MkdirAll(project, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CODEXM_HOME", managerHome)
-	t.Setenv("CODEXM_PROFILES_HOME", profilesHome)
+	t.Setenv("CODXS_HOME", managerHome)
+	t.Setenv("CODXS_PROFILES_HOME", profilesHome)
 	exitZero := filepath.Join(base, "exit-zero")
 	if err := os.WriteFile(exitZero, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CODEXM_CODEX_BIN", exitZero)
+	t.Setenv("CODXS_CODEX_BIN", exitZero)
 
 	var out bytes.Buffer
 	var errOut bytes.Buffer
@@ -411,8 +411,8 @@ func TestSessionStatusDoesNotClaimSuccessAfterScanError(t *testing.T) {
 	if err := os.MkdirAll(project, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CODEXM_HOME", managerHome)
-	t.Setenv("CODEXM_PROFILES_HOME", profilesHome)
+	t.Setenv("CODXS_HOME", managerHome)
+	t.Setenv("CODXS_PROFILES_HOME", profilesHome)
 
 	var out bytes.Buffer
 	var errOut bytes.Buffer
@@ -449,7 +449,7 @@ func TestSessionStatusDoesNotClaimSuccessAfterScanError(t *testing.T) {
 
 func TestSessionAuditJSONForCleanMirror(t *testing.T) {
 	project := t.TempDir()
-	t.Setenv("CODEXM_HOME", t.TempDir())
+	t.Setenv("CODXS_HOME", t.TempDir())
 	var out bytes.Buffer
 	var errOut bytes.Buffer
 	app := New("test")

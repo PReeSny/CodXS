@@ -15,13 +15,19 @@ concurrency:
 
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
+    env:
+      GOOS: windows
+      GOARCH: amd64
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          architecture: x64
           cache-dependency-path: go.sum
+      - name: Require native Windows x64
+        run: ./scripts/require-windows-x64.ps1
       - name: Verify modules
         run: go mod verify
       - name: Check formatting
@@ -38,21 +44,7 @@ jobs:
         run: go test ./internal/session -run '^$' -fuzz '^FuzzSafeRelative$' -fuzztime 10s
       - name: Fuzz profile names
         run: go test ./internal/config -run '^$' -fuzz '^FuzzValidateProfileName$' -fuzztime 10s
-
-  cross-platform:
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - ubuntu-latest
-          - macos-latest
-          - windows-latest
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.26.x"
-          cache-dependency-path: go.sum
-      - run: go test ./...
-      - run: go build ./cmd/codexm
+      - name: Official Windows suite
+        run: go test -p 2 -count=1 -cover ./...
+      - name: Build Windows x64
+        run: go build -trimpath -o bin/codxs-dev.exe ./cmd/codxs

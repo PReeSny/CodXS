@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/iamcc30/codexm/internal/appserver"
-	"github.com/iamcc30/codexm/internal/config"
+	"github.com/PReeSny/codxs/internal/appserver"
+	"github.com/PReeSny/codxs/internal/config"
 )
 
 type ServiceOptions struct {
@@ -51,9 +51,14 @@ func NewService(cfg *config.Config, manager *appserver.Manager, store *Store, op
 	if opts.AccountInterval <= 0 {
 		opts.AccountInterval = 60 * time.Second
 	}
+	cache := newSnapshotCache()
+	if !opts.StartDaemons {
+		cache.gitInspector = func(string) (string, string) { return "", "" }
+		cache.processScanner = func(*config.Config) []Task { return nil }
+	}
 	return &ServiceRunner{
 		cfg: cfg, manager: manager, store: store, opts: opts,
-		data: map[string]profileData{}, cache: newSnapshotCache(),
+		data: map[string]profileData{}, cache: cache,
 	}
 }
 

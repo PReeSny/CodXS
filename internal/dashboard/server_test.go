@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iamcc30/codexm/internal/monitor"
+	"github.com/PReeSny/codxs/internal/monitor"
 )
 
 func TestAPIsRequireAuthenticationAndLANCookieIsSecure(t *testing.T) {
@@ -33,6 +33,13 @@ func TestAPIsRequireAuthenticationAndLANCookieIsSecure(t *testing.T) {
 	}
 
 	request = httptest.NewRequest(http.MethodGet, "/?token="+server.token, nil)
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatal("URL credentials accepted")
+	}
+	request = httptest.NewRequest(http.MethodPost, "/auth", strings.NewReader("token="+server.token))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusSeeOther {
@@ -64,7 +71,7 @@ func TestSessionEndpointFiltersSortsAndPaginatesLargeHistory(t *testing.T) {
 	}
 	request := httptest.NewRequest(http.MethodGet,
 		"/api/v1/sessions?profile=two&status=active&archived=false&sort=updated&direction=desc&page=2&page_size=40", nil)
-	request.AddCookie(&http.Cookie{Name: "codexm_dashboard", Value: server.token})
+	request.AddCookie(&http.Cookie{Name: "codxs_dashboard", Value: server.token})
 	response := httptest.NewRecorder()
 	server.handler().ServeHTTP(response, request)
 	if response.Code != http.StatusOK {
@@ -87,7 +94,7 @@ func TestSessionEndpointFiltersSortsAndPaginatesLargeHistory(t *testing.T) {
 	}
 
 	request = httptest.NewRequest(http.MethodGet, "/api/v1/snapshot", nil)
-	request.AddCookie(&http.Cookie{Name: "codexm_dashboard", Value: server.token})
+	request.AddCookie(&http.Cookie{Name: "codxs_dashboard", Value: server.token})
 	response = httptest.NewRecorder()
 	server.handler().ServeHTTP(response, request)
 	var compact monitor.Snapshot
@@ -116,7 +123,7 @@ func TestNonLoopbackRequiresLANAndTokenRotation(t *testing.T) {
 		t.Fatal("token rotation reused the old token")
 	}
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/snapshot", nil)
-	request.AddCookie(&http.Cookie{Name: "codexm_dashboard", Value: first.token})
+	request.AddCookie(&http.Cookie{Name: "codxs_dashboard", Value: first.token})
 	response := httptest.NewRecorder()
 	second.handler().ServeHTTP(response, request)
 	if response.Code != http.StatusUnauthorized {
@@ -189,7 +196,7 @@ func TestSSEStreamsInitialSnapshotOnEveryConnection(t *testing.T) {
 			cancel()
 			t.Fatal(err)
 		}
-		request.AddCookie(&http.Cookie{Name: "codexm_dashboard", Value: server.token})
+		request.AddCookie(&http.Cookie{Name: "codxs_dashboard", Value: server.token})
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
 			cancel()

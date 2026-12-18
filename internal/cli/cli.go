@@ -11,16 +11,23 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/iamcc30/codexm/internal/appserver"
-	"github.com/iamcc30/codexm/internal/codex"
-	"github.com/iamcc30/codexm/internal/config"
-	"github.com/iamcc30/codexm/internal/sharedmcp"
+	"github.com/PReeSny/codxs/internal/appserver"
+	"github.com/PReeSny/codxs/internal/codex"
+	"github.com/PReeSny/codxs/internal/config"
+	"github.com/PReeSny/codxs/internal/sharedmcp"
 )
 
 type App struct {
-	Out     io.Writer
-	Err     io.Writer
-	Version string
+	reason               string
+	Out                  io.Writer
+	Err                  io.Writer
+	Version              string
+	preview              bool
+	result               any
+	selected, expectedID string
+	expectedPreferences  *config.Preferences
+	isolated             bool
+	internalView         bool
 }
 
 func New(version string) *App {
@@ -32,12 +39,25 @@ func (a *App) Run(args []string) int {
 		a.printHelp()
 		return 0
 	}
+	if len(args) > 1 && args[len(args)-1] == "--json" {
+		switch args[0] {
+		case "list", "show", "current", "doctor", "capabilities":
+			return a.automation(args[:len(args)-1])
+		}
+	}
+	if args[0] == "--json" || args[0] == "--dry-run" {
+		return a.automation(args)
+	}
 	switch args[0] {
+	case "open":
+		return a.open(args[1:])
+	case "permissions", "identity", "effective", "workspace", "sharing", "settings", "catalog", "skills", "capabilities", "import", "rollback", "rename", "model", "effort", "yolo", "models", "limits", "account", "usage", "mcps", "instances", "bindings":
+		return a.automation(args)
 	case "help", "-h", "--help":
 		a.printHelp()
 		return 0
 	case "version", "--version", "-v":
-		fmt.Fprintf(a.Out, "codexm %s\n", a.Version)
+		fmt.Fprintf(a.Out, "CodXS %s\n", a.Version)
 		return 0
 	case "init":
 		return a.cmdInit(args[1:])
@@ -89,46 +109,51 @@ func (a *App) Run(args []string) int {
 }
 
 func (a *App) printHelp() {
-	fmt.Fprint(a.Out, `codexm - multi-account manager for the OpenAI Codex CLI
+	fmt.Fprint(a.Out, `CodXS — Codex eXtended Sessions
+Independent, open-source multi-account workspace manager for Codex.
 
-Usage:
-  codexm <command> [options]
+  codxs [--json] [--dry-run] COMMAND [ARGS]
 
-Commands:
-  init                         Initialize codexm storage
-  add [options] NAME           Add an isolated Codex account profile
-  remove [options] NAME        Remove a profile
-  list [--status]              List profiles
-  show NAME                    Show one profile
-  default [NAME|--clear]       Get or set the default profile
-  bind PROFILE [PATH]          Bind a project directory to a profile
-  unbind [PATH]                Remove a project binding
-  current [PATH]               Show the profile selected for a path
-  login [--device] PROFILE     Sign in to a profile
-  logout PROFILE               Sign out of a profile
-  status [PROFILE|--all]       Check login status
-  mcp <command>                Manage MCP servers shared by profiles
-  session <command>            Manage portable project Codex sessions
-  daemon <command>             Manage profile app-server daemons
-  dashboard [options]          Open the read-only web monitor
-  ui [options]                 Open the read-only terminal monitor
-  run [options] [PROFILE] -- [CODEX_ARGS...]
-                               Run Codex using a selected/automatic profile
-  shell PROFILE                Open a shell with CODEX_HOME selected
-  doctor                       Diagnose installation and profiles
-  config-path                  Print codexm's config file path
-  version                      Print version
+Quick start
+  codxs                      Open Accounts and Settings
+  codxs open                 Start the default workspace
 
-Typical flow:
-  codexm add account1
-  codexm login account1
-  codexm bind account1 ~/Projects/project1
-  cd ~/Projects/project1 && codexm run
+Accounts and workspaces
+  workspace list | default [NAME|--clear]
+  add NAME | login NAME | import --home DIR NAME | remove NAME
+  account NAME                  Authentication and plan
+  identity NAME|--all           Check workspace grouping
 
-Environment:
-  CODEXM_HOME                  Override codexm config directory
-  CODEXM_PROFILES_HOME         Override default profile storage directory
-  CODEXM_CODEX_BIN             Override Codex executable path/name
+Launch and execution
+  open [NAME] [-- ARGS...]      Exact workspace or default, ignoring bindings
+  open --id ID [ARGS...]         Open by registration ID
+  run [--unmanaged] [--no-sharing] --id ID -- [ARGS...]
+  --no-sharing                 Skip automatic MCP and skill sharing for this run only
+  list | doctor | effective --id ID | limits --id ID
+  settings expand never|last|remember|always
+  settings [KEY VALUE]          Interface and launch preferences
+
+Models and permissions
+  models NAME | model NAME [ID|--clear] | effort NAME [LEVEL|--clear]
+  permissions [NAME] | permissions NAME inherited|standard
+  permissions NAME custom read-only|workspace-write on-request|never
+  permissions NAME yolo --confirm    Unrestricted access
+
+Usage and limits
+  limits NAME|--all             Check partial and failed for collective reads
+
+Shared resources
+  sharing enabled on|off        Pause or resume sharing setup
+  sharing source NAME|--clear | sharing recipient NAME on|off
+  sharing mcp|skills|auto on|off | sharing status
+  sharing preview | sharing sync REVIEW
+  Configure MCPs and skills in Codex. Sync distributes configuration only.
+
+Advanced and maintenance
+  --json capabilities           Automation v1 and aliases
+  doctor | version | help       Diagnostics, version and help
+  See docs/CLI.md for advanced commands, legacy tools and rollback.
+  Legacy yolo NAME on --confirm requires the same authorization.
 `)
 }
 
@@ -142,7 +167,7 @@ func (a *App) cmdInit(args []string) int {
 		return a.fail(err)
 	}
 	path, _ := config.ConfigPath()
-	fmt.Fprintf(a.Out, "Initialized codexm at %s\n", path)
+	fmt.Fprintf(a.Out, "Initialized CodXS at %s\n", path)
 	return 0
 }
 
@@ -158,7 +183,7 @@ func (a *App) cmdAdd(args []string) int {
 		return 2
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(a.Err, "usage: codexm add [options] NAME")
+		fmt.Fprintln(a.Err, "usage: codxs add [options] NAME")
 		return 2
 	}
 	name := fs.Arg(0)
@@ -166,43 +191,59 @@ func (a *App) cmdAdd(args []string) int {
 		return a.fail(err)
 	}
 	profileHome := ""
-	err := config.Update(func(cfg *config.Config) error {
-		if _, exists := cfg.Profiles[name]; exists {
-			return fmt.Errorf("profile %q already exists", name)
+	err := a.transaction(a.preview, func(cfg *config.Config) error {
+		for existing := range cfg.Profiles {
+			if strings.EqualFold(existing, name) {
+				return fmt.Errorf("profile %q already exists", name)
+			}
 		}
 		var err error
 		profileHome = *home
 		if profileHome == "" {
 			profileHome, err = config.DefaultProfileHome(name)
-		} else {
-			profileHome, err = config.NormalizePath(profileHome)
 		}
 		if err != nil {
 			return err
 		}
+		profileHome, err = config.NativePath(profileHome)
+		if err != nil {
+			return err
+		}
+		if err = config.CheckUnique(cfg, "", profileHome); err != nil {
+			return err
+		}
+		if _, e := os.Lstat(profileHome); !os.IsNotExist(e) {
+			return errors.New("existing directory requires import")
+		}
 		if *cloneConfig != "" {
-			source, ok := cfg.Profiles[*cloneConfig]
-			if !ok {
-				return fmt.Errorf("source profile %q does not exist", *cloneConfig)
-			}
-			if err := os.MkdirAll(profileHome, 0o700); err != nil {
-				return err
-			}
-			src := filepath.Join(source.CodexHome, "config.toml")
-			dst := filepath.Join(profileHome, "config.toml")
-			if data, readErr := os.ReadFile(src); readErr == nil {
-				if writeErr := os.WriteFile(dst, data, 0o600); writeErr != nil {
-					return writeErr
-				}
-			} else if !errors.Is(readErr, os.ErrNotExist) {
-				return readErr
-			}
+			return errors.New("whole config cloning disabled")
+		}
+		if *store != "file" {
+			return errors.New("new profiles require file storage")
+		}
+		if err = inactive(name); err != nil {
+			return err
+		}
+		if a.preview {
+			a.result = map[string]any{"name": name, "home": profileHome}
+			return nil
+		}
+		if err = os.MkdirAll(filepath.Dir(profileHome), 0700); err != nil {
+			return err
+		}
+		if err = os.Mkdir(profileHome, 0700); err != nil {
+			return err
 		}
 		if err := codex.EnsureProfileHome(profileHome, *store); err != nil {
 			return err
 		}
 		newProfile := config.NewProfile(profileHome, *description)
-		if _, err := a.syncMCPProfile(newProfile, true); err != nil {
+		newProfile.Identity, err = config.DirectoryID(profileHome)
+		if err != nil {
+			return err
+		}
+		a.result = view(name, newProfile)
+		if _, err := a.syncMCPProfile(newProfile, true, cfg.Sharing); err != nil {
 			return err
 		}
 		cfg.Profiles[name] = newProfile
@@ -237,7 +278,7 @@ func (a *App) cmdRemove(args []string) int {
 		return 2
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(a.Err, "usage: codexm remove [--delete-home --yes] NAME")
+		fmt.Fprintln(a.Err, "usage: codxs remove [--delete-home --yes] NAME")
 		return 2
 	}
 	name := fs.Arg(0)
@@ -245,30 +286,29 @@ func (a *App) cmdRemove(args []string) int {
 		return a.fail(errors.New("refusing to delete profile home without --yes"))
 	}
 	var profile config.Profile
-	err := config.Update(func(cfg *config.Config) error {
+	err := a.transaction(a.preview, func(cfg *config.Config) error {
 		var ok bool
 		profile, ok = cfg.Profiles[name]
 		if !ok {
 			return fmt.Errorf("profile %q does not exist", name)
 		}
+		if *deleteHome {
+			return errors.New("filesystem deletion disabled; remove registration only")
+		}
+		if err := inactive(name); err != nil {
+			return err
+		}
+		a.result = view(name, profile)
 		delete(cfg.Profiles, name)
 		config.RemoveBindingsForProfile(cfg, name)
 		if cfg.DefaultProfile == name {
 			cfg.DefaultProfile = ""
-			names := config.SortedProfileNames(cfg)
-			if len(names) > 0 {
-				cfg.DefaultProfile = names[0]
-			}
+
 		}
 		return nil
 	})
 	if err != nil {
 		return a.fail(err)
-	}
-	if *deleteHome {
-		if err := os.RemoveAll(profile.CodexHome); err != nil {
-			return a.fail(err)
-		}
 	}
 	fmt.Fprintf(a.Out, "Removed profile %q\n", name)
 	return 0
@@ -287,7 +327,7 @@ func (a *App) cmdList(args []string) int {
 	}
 	names := config.SortedProfileNames(cfg)
 	if len(names) == 0 {
-		fmt.Fprintln(a.Out, "No profiles. Add one with: codexm add NAME")
+		fmt.Fprintln(a.Out, "No profiles. Add one with: codxs add NAME")
 		return 0
 	}
 	var runner *codex.Runner
@@ -322,7 +362,7 @@ func (a *App) cmdList(args []string) int {
 
 func (a *App) cmdShow(args []string) int {
 	if len(args) != 1 {
-		fmt.Fprintln(a.Err, "usage: codexm show NAME")
+		fmt.Fprintln(a.Err, "usage: codxs show NAME")
 		return 2
 	}
 	cfg, err := config.Load()
@@ -334,6 +374,7 @@ func (a *App) cmdShow(args []string) int {
 		return a.fail(fmt.Errorf("profile %q does not exist", args[0]))
 	}
 	fmt.Fprintf(a.Out, "Profile: %s\nDefault: %t\nCODEX_HOME: %s\nDescription: %s\nCreated: %s\n", args[0], cfg.DefaultProfile == args[0], p.CodexHome, p.Description, p.CreatedAt)
+	fmt.Fprintf(a.Out, "Model: %s\nEffort: %s\nPermissions: %s\n", p.Model, p.Effort, p.Mode())
 	fmt.Fprintln(a.Out, "Bindings:")
 	var roots []string
 	for root, profile := range cfg.Bindings {
@@ -368,7 +409,7 @@ func (a *App) cmdDefault(args []string) int {
 		if fs.NArg() != 0 {
 			return a.fail(errors.New("--clear does not accept a profile name"))
 		}
-		if err := config.Update(func(cfg *config.Config) error {
+		if err := a.transaction(a.preview, func(cfg *config.Config) error {
 			cfg.DefaultProfile = ""
 			return nil
 		}); err != nil {
@@ -390,16 +431,12 @@ func (a *App) cmdDefault(args []string) int {
 		return 0
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(a.Err, "usage: codexm default [NAME|--clear]")
+		fmt.Fprintln(a.Err, "usage: codxs default [NAME|--clear]")
 		return 2
 	}
 	name := fs.Arg(0)
-	if err := config.Update(func(cfg *config.Config) error {
-		if _, ok := cfg.Profiles[name]; !ok {
-			return fmt.Errorf("profile %q does not exist", name)
-		}
-		cfg.DefaultProfile = name
-		return nil
+	if err := a.transaction(a.preview, func(cfg *config.Config) error {
+		return setDefaultWorkspace(cfg, name)
 	}); err != nil {
 		return a.fail(err)
 	}
@@ -409,7 +446,7 @@ func (a *App) cmdDefault(args []string) int {
 
 func (a *App) cmdBind(args []string) int {
 	if len(args) < 1 || len(args) > 2 {
-		fmt.Fprintln(a.Err, "usage: codexm bind PROFILE [PATH]")
+		fmt.Fprintln(a.Err, "usage: codxs bind PROFILE [PATH]")
 		return 2
 	}
 	profile := args[0]
@@ -428,10 +465,11 @@ func (a *App) cmdBind(args []string) int {
 	if !info.IsDir() {
 		return a.fail(fmt.Errorf("binding path is not a directory: %s", normalized))
 	}
-	if err := config.Update(func(cfg *config.Config) error {
+	if err := a.transaction(a.preview, func(cfg *config.Config) error {
 		if _, ok := cfg.Profiles[profile]; !ok {
 			return fmt.Errorf("profile %q does not exist", profile)
 		}
+		a.result = object{"profile": profile, "path": normalized}
 		cfg.Bindings[normalized] = profile
 		return nil
 	}); err != nil {
@@ -443,7 +481,7 @@ func (a *App) cmdBind(args []string) int {
 
 func (a *App) cmdUnbind(args []string) int {
 	if len(args) > 1 {
-		fmt.Fprintln(a.Err, "usage: codexm unbind [PATH]")
+		fmt.Fprintln(a.Err, "usage: codxs unbind [PATH]")
 		return 2
 	}
 	path := "."
@@ -454,10 +492,11 @@ func (a *App) cmdUnbind(args []string) int {
 	if err != nil {
 		return a.fail(err)
 	}
-	if err := config.Update(func(cfg *config.Config) error {
+	if err := a.transaction(a.preview, func(cfg *config.Config) error {
 		if _, ok := cfg.Bindings[normalized]; !ok {
 			return fmt.Errorf("no exact binding exists for %s", normalized)
 		}
+		a.result = object{"path": normalized}
 		delete(cfg.Bindings, normalized)
 		return nil
 	}); err != nil {
@@ -469,7 +508,7 @@ func (a *App) cmdUnbind(args []string) int {
 
 func (a *App) cmdCurrent(args []string) int {
 	if len(args) > 1 {
-		fmt.Fprintln(a.Err, "usage: codexm current [PATH]")
+		fmt.Fprintln(a.Err, "usage: codxs current [PATH]")
 		return 2
 	}
 	path := "."
@@ -497,7 +536,7 @@ func (a *App) cmdLogin(args []string) int {
 		return 2
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(a.Err, "usage: codexm login [--device] PROFILE")
+		fmt.Fprintln(a.Err, "usage: codxs login [--device] PROFILE")
 		return 2
 	}
 	p, ok, err := a.profile(fs.Arg(0))
@@ -521,7 +560,7 @@ func (a *App) cmdLogin(args []string) int {
 
 func (a *App) cmdLogout(args []string) int {
 	if len(args) != 1 {
-		fmt.Fprintln(a.Err, "usage: codexm logout PROFILE")
+		fmt.Fprintln(a.Err, "usage: codxs logout PROFILE")
 		return 2
 	}
 	p, ok, err := a.profile(args[0])
@@ -569,7 +608,7 @@ func (a *App) cmdStatus(args []string) int {
 		}
 		names = []string{name}
 	} else {
-		fmt.Fprintln(a.Err, "usage: codexm status [PROFILE|--all]")
+		fmt.Fprintln(a.Err, "usage: codxs status [PROFILE|--all]")
 		return 2
 	}
 	overall := 0
@@ -580,7 +619,7 @@ func (a *App) cmdStatus(args []string) int {
 			overall = 1
 			continue
 		}
-		output, code, capErr := runner.Capture(p.CodexHome, "", []string{"login", "status"})
+		_, code, capErr := runner.Capture(p.CodexHome, "", []string{"login", "status"})
 		if capErr != nil {
 			fmt.Fprintf(a.Err, "%s: %v\n", name, capErr)
 			overall = 1
@@ -592,18 +631,14 @@ func (a *App) cmdStatus(args []string) int {
 		} else {
 			overall = 1
 		}
-		if output != "" {
-			fmt.Fprintf(a.Out, "%s: %s — %s\n", name, state, singleLine(output))
-		} else {
-			fmt.Fprintf(a.Out, "%s: %s\n", name, state)
-		}
+		fmt.Fprintf(a.Out, "%s: %s\n", name, state)
 	}
 	return overall
 }
 
 func (a *App) cmdDoctor(args []string) int {
 	if len(args) != 0 {
-		fmt.Fprintln(a.Err, "usage: codexm doctor")
+		fmt.Fprintln(a.Err, "usage: codxs doctor")
 		return 2
 	}
 	issues := 0
@@ -649,16 +684,17 @@ func (a *App) cmdDoctor(args []string) int {
 			fmt.Fprintf(a.Out, "[OK] private runtime path: %s\n", filepath.Join(managerHome, "runtime"))
 		}
 	}
-	sharedPath, pathErr := config.SharedMCPConfigPath()
+	sharedPath, pathErr := config.SharedCodexHome()
 	if pathErr != nil {
 		fmt.Fprintf(a.Err, "[FAIL] shared MCP config path: %v\n", pathErr)
 		issues++
-	} else if servers, serverErr := sharedmcp.ServerNames(sharedPath); serverErr != nil {
+	} else if servers, serverErr := catalogNames(); serverErr != nil {
 		fmt.Fprintf(a.Err, "[FAIL] shared MCP config: %v\n", serverErr)
 		issues++
 	} else {
 		fmt.Fprintf(a.Out, "[OK] shared MCP config: %s (%d server(s))\n", sharedPath, len(servers))
 	}
+	source := cfg.SharingSource()
 	for _, name := range config.SortedProfileNames(cfg) {
 		p := cfg.Profiles[name]
 		info, statErr := os.Stat(p.CodexHome)
@@ -701,11 +737,29 @@ func (a *App) cmdDoctor(args []string) int {
 				fmt.Fprintf(a.Out, "[WARN] %s: app-server is not running (starts on demand)\n", name)
 			}
 		}
+		if policy := cfg.Sharing; policy != nil {
+			switch {
+			case source != "" && name == source:
+				if err := sharedmcp.CheckSourceMCP(p.CodexHome); err != nil {
+					fmt.Fprintf(a.Err, "[FAIL] %s: shared MCP source check: %v\n", name, err)
+					issues++
+				} else {
+					fmt.Fprintf(a.Out, "[OK] %s: shared MCP source\n", name)
+				}
+				continue
+			case policy.Disabled || !policy.MCP || source == "" || policy.Excluded[p.ID] || p.External:
+				continue
+			}
+		}
 		if result, syncErr := a.syncMCPProfile(p, false); syncErr != nil {
 			fmt.Fprintf(a.Err, "[FAIL] %s: shared MCP sync check: %v\n", name, syncErr)
 			issues++
 		} else if result.Changed {
-			fmt.Fprintf(a.Out, "[WARN] %s: shared MCP configuration is out of sync; run codexm mcp sync %s\n", name, name)
+			if cfg.Sharing != nil {
+				fmt.Fprintf(a.Out, "[WARN] %s: shared MCP configuration is out of sync; run codxs sharing preview\n", name)
+			} else {
+				fmt.Fprintf(a.Out, "[WARN] %s: shared MCP configuration is out of sync; run codxs mcp sync %s\n", name, name)
+			}
 		} else {
 			fmt.Fprintf(a.Out, "[OK] %s: shared MCP configuration synchronized\n", name)
 		}
@@ -726,7 +780,7 @@ func (a *App) cmdDoctor(args []string) int {
 
 func (a *App) cmdConfigPath(args []string) int {
 	if len(args) != 0 {
-		fmt.Fprintln(a.Err, "usage: codexm config-path")
+		fmt.Fprintln(a.Err, "usage: codxs config-path")
 		return 2
 	}
 	path, err := config.ConfigPath()

@@ -21,7 +21,7 @@ func TestManagerStartIsIdempotentUsesPrivateFilesAndStops(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("helper process signal behavior is platform-specific")
 	}
-	t.Setenv("GO_WANT_CODEXM_APP_SERVER_HELPER", "1")
+	t.Setenv("GO_WANT_CODXS_APP_SERVER_HELPER", "1")
 	home := t.TempDir()
 	profileHome := filepath.Join(home, "profile")
 	if err := os.MkdirAll(profileHome, 0o700); err != nil {
@@ -170,7 +170,7 @@ func TestManagerReportsPortConflictWithoutLeavingState(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("helper process signal behavior is platform-specific")
 	}
-	t.Setenv("GO_WANT_CODEXM_APP_SERVER_HELPER", "1")
+	t.Setenv("GO_WANT_CODXS_APP_SERVER_HELPER", "1")
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -198,8 +198,8 @@ func TestManagerProtectsActiveThreadFromStop(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("helper process signal behavior is platform-specific")
 	}
-	t.Setenv("GO_WANT_CODEXM_APP_SERVER_HELPER", "1")
-	t.Setenv("CODEXM_HELPER_ACTIVE_THREAD", "1")
+	t.Setenv("GO_WANT_CODXS_APP_SERVER_HELPER", "1")
+	t.Setenv("CODXS_HELPER_ACTIVE_THREAD", "1")
 	home := t.TempDir()
 	profileHome := filepath.Join(home, "profile")
 	if err := os.MkdirAll(profileHome, 0o700); err != nil {
@@ -226,7 +226,7 @@ func TestManagerRecoversFromCrashedStaleState(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("helper process signal behavior is platform-specific")
 	}
-	t.Setenv("GO_WANT_CODEXM_APP_SERVER_HELPER", "1")
+	t.Setenv("GO_WANT_CODXS_APP_SERVER_HELPER", "1")
 	home := t.TempDir()
 	profileHome := filepath.Join(home, "profile")
 	if err := os.MkdirAll(profileHome, 0o700); err != nil {
@@ -253,7 +253,7 @@ func TestManagerRecoversFromCrashedStaleState(t *testing.T) {
 }
 
 func TestManagerHelperProcess(t *testing.T) {
-	if os.Getenv("GO_WANT_CODEXM_APP_SERVER_HELPER") != "1" {
+	if os.Getenv("GO_WANT_CODXS_APP_SERVER_HELPER") != "1" {
 		return
 	}
 	args := os.Args
@@ -303,7 +303,7 @@ func TestManagerHelperProcess(t *testing.T) {
 					}
 					_ = json.Unmarshal(request.Params, &params)
 					data := []any{}
-					if !params.Archived && os.Getenv("CODEXM_HELPER_ACTIVE_THREAD") == "1" {
+					if !params.Archived && os.Getenv("CODXS_HELPER_ACTIVE_THREAD") == "1" {
 						data = append(data, map[string]any{
 							"id": "active-thread", "cwd": os.TempDir(),
 							"status": map[string]any{"type": "active", "activeFlags": []string{}},
@@ -322,4 +322,19 @@ func TestManagerHelperProcess(t *testing.T) {
 		os.Exit(1)
 	}
 	os.Exit(0)
+}
+
+func TestProbeTimeout(t *testing.T) {
+	if os.Getenv("CODXS_TEST_SLOW_PROBE") == "1" {
+		time.Sleep(12 * time.Second)
+		return
+	}
+	t.Setenv("CODXS_TEST_SLOW_PROBE", "1")
+	m := Manager{Executable: os.Args[0], argsPrefix: []string{"-test.run=^TestProbeTimeout$", "--"}}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if m.supported(ctx, t.TempDir()) || ctx.Err() != context.DeadlineExceeded || time.Since(start) > 3*time.Second {
+		t.Fatal("probe did not respect deadline")
+	}
 }

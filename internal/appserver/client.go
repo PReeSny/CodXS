@@ -65,8 +65,8 @@ func Dial(ctx context.Context, endpoint, token string) (*Client, error) {
 	var initialized struct{}
 	if err := c.Call(ctx, "initialize", map[string]any{
 		"clientInfo": map[string]string{
-			"name":    "codexm",
-			"title":   "codexm monitor",
+			"name":    "codxs",
+			"title":   "CodXS monitor",
 			"version": "dev",
 		},
 		"capabilities": map[string]any{

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/iamcc30/codexm/internal/config"
+	"github.com/PReeSny/codxs/internal/config"
 )
 
 func buildSnapshot(cfg *config.Config, data map[string]profileData, filter Filter, managerHome string) Snapshot {
@@ -291,6 +291,11 @@ func summarize(snapshot Snapshot) Summary {
 		out.SyncConflicts += len(project.Mirror.Pending.Conflicts)
 	}
 	return out
+}
+
+// MatchesEmail checks a local display hint against the masked monitor snapshot.
+func (a Account) MatchesEmail(email string) bool {
+	return a.LoggedIn && a.Email != "" && strings.EqualFold(a.Email, maskEmail(email))
 }
 
 func maskEmail(email string) string {

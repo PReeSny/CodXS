@@ -2,15 +2,18 @@ package appserver
 
 import (
 	"encoding/json"
+	"errors"
 	"time"
 )
 
 const (
-	RemoteTokenEnv   = "CODEXM_APP_SERVER_TOKEN"
-	ManagedRemoteEnv = "CODEXM_MANAGED_REMOTE"
+	RemoteTokenEnv   = "CODXS_APP_SERVER_TOKEN"
+	ManagedRemoteEnv = "CODXS_MANAGED_REMOTE"
 )
 
 type State struct {
+	Birth        string    `json:"birth,omitempty"`
+	Home         string    `json:"home,omitempty"`
 	Profile      string    `json:"profile"`
 	PID          int       `json:"pid"`
 	Endpoint     string    `json:"endpoint"`
@@ -41,9 +44,18 @@ type RPCError struct {
 func (e *RPCError) Error() string { return e.Message }
 
 type Account struct {
-	Type     string `json:"type"`
-	Email    string `json:"email,omitempty"`
-	PlanType string `json:"planType,omitempty"`
+	WorkspaceName string `json:"workspaceName,omitempty"`
+	Type          string `json:"type"`
+	Email         string `json:"email,omitempty"`
+	PlanType      string `json:"planType,omitempty"`
+}
+
+// ProjectAccount is the public v1 allowlist for both transports.
+func ProjectAccount(data map[string]any, a *Account) {
+	data["authenticated"] = a != nil
+	if a != nil {
+		data["type"], data["plan"] = a.Type, a.PlanType
+	}
 }
 
 type AccountResponse struct {
@@ -57,24 +69,54 @@ type RateLimitWindow struct {
 	WindowDurationMins *int64 `json:"windowDurationMins"`
 }
 
+// An omitted measurement is not evidence that the whole quota remains.
+func (w *RateLimitWindow) UnmarshalJSON(b []byte) error {
+	type raw RateLimitWindow
+	var v struct {
+		raw
+		Used *int `json:"usedPercent"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	if v.Used == nil || *v.Used < 0 {
+		return errors.New("missing or invalid usage measurement")
+	}
+	*w = RateLimitWindow(v.raw)
+	w.UsedPercent = *v.Used
+	return nil
+}
+
 type Credits struct {
-	HasCredits bool   `json:"hasCredits"`
-	Unlimited  bool   `json:"unlimited"`
-	Balance    string `json:"balance"`
+	HasCredits *bool   `json:"hasCredits"`
+	Unlimited  *bool   `json:"unlimited"`
+	Balance    *string `json:"balance"`
+}
+
+type SpendControlLimit struct {
+	Unit             *string `json:"unit"`
+	Limit            *string `json:"limit"`
+	Used             *string `json:"used"`
+	RemainingPercent *int    `json:"remainingPercent"`
+	ResetsAt         *int64  `json:"resetsAt"`
 }
 
 type RateLimitSnapshot struct {
-	LimitID   string           `json:"limitId"`
-	LimitName string           `json:"limitName"`
-	PlanType  string           `json:"planType"`
-	Primary   *RateLimitWindow `json:"primary"`
-	Secondary *RateLimitWindow `json:"secondary"`
-	Credits   *Credits         `json:"credits"`
+	SpendControlReached  *bool              `json:"spendControlReached"`
+	IndividualLimit      *SpendControlLimit `json:"individualLimit"`
+	RateLimitReachedType *string            `json:"rateLimitReachedType"`
+	LimitID              string             `json:"limitId"`
+	LimitName            string             `json:"limitName"`
+	PlanType             string             `json:"planType"`
+	Primary              *RateLimitWindow   `json:"primary"`
+	Secondary            *RateLimitWindow   `json:"secondary"`
+	Credits              *Credits           `json:"credits"`
 }
 
 type RateLimitsResponse struct {
-	RateLimits          RateLimitSnapshot            `json:"rateLimits"`
-	RateLimitsByLimitID map[string]RateLimitSnapshot `json:"rateLimitsByLimitId"`
+	OrdinaryUsageAllowed *bool                        `json:"ordinaryUsageAllowed"`
+	RateLimits           RateLimitSnapshot            `json:"rateLimits"`
+	RateLimitsByLimitID  map[string]RateLimitSnapshot `json:"rateLimitsByLimitId"`
 }
 
 type UsageSummary struct {
@@ -135,11 +177,6 @@ type GitInfo struct {
 type ThreadListResponse struct {
 	Data       []Thread `json:"data"`
 	NextCursor *string  `json:"nextCursor"`
-}
-
-type LoadedThread struct {
-	ThreadID string          `json:"threadId"`
-	Status   json.RawMessage `json:"status"`
 }
 
 type LoadedThreadListResponse struct {
