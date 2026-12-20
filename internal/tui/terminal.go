@@ -83,12 +83,16 @@ func terminalArgs(host, mode, cwd, codxs, id string) []string {
 	return append(args, codxs, "open", "--id", id)
 }
 
-func nativeTerminal(mode string) (string, string) {
+func nativeTerminal(mode, ancestor string) (string, string) {
 	if runtime.GOOS != "windows" {
 		return "", ""
 	}
-	if os.Getenv("WEZTERM_PANE") != "" && os.Getenv("WEZTERM_UNIX_SOCKET") != "" {
-		gui := os.Getenv("WEZTERM_EXECUTABLE")
+	image := strings.ToLower(filepath.Base(ancestor))
+	gui := os.Getenv("WEZTERM_EXECUTABLE")
+	wez := (image == "wezterm-gui.exe" || image == "wezterm-mux-server.exe") &&
+		strings.EqualFold(filepath.Dir(ancestor), filepath.Dir(gui))
+	if (mode != "window" || wez) && os.Getenv("WEZTERM_PANE") != "" && os.Getenv("WEZTERM_UNIX_SOCKET") != "" {
+
 		// Windows launched by wezterm cli spawn can report the CLI itself.
 		if mode == "window" && filepath.IsAbs(gui) && strings.EqualFold(filepath.Base(gui), "wezterm.exe") {
 			return "wezterm", gui
@@ -98,16 +102,20 @@ func nativeTerminal(mode string) (string, string) {
 		}
 	}
 	// Other hosts also ship binaries called wt.exe. Only use the Windows app alias.
-	if dir := os.Getenv("LOCALAPPDATA"); filepath.IsAbs(dir) && os.Getenv("WT_SESSION") != "" {
+	if dir := os.Getenv("LOCALAPPDATA"); filepath.IsAbs(dir) && os.Getenv("WT_SESSION") != "" && (mode != "window" || image == "windowsterminal.exe") {
 		return "wt", filepath.Join(dir, "Microsoft", "WindowsApps", "wt.exe")
 	}
 	return "", ""
 }
 
 func openTerminal(parent context.Context, mode, name string, pr config.Profile) error {
-	host, bin := nativeTerminal(mode)
+	var ancestor string
+	if mode == "window" {
+		ancestor = windowAncestor()
+	}
+	host, bin := nativeTerminal(mode, ancestor)
 	codxs, err := os.Executable()
-	if err != nil || host == "" || !strings.EqualFold(filepath.Base(codxs), "codxs.exe") {
+	if err != nil || pr.ID == "" || !strings.EqualFold(filepath.Base(codxs), "codxs.exe") {
 		return errTerminal
 	}
 	cwd, err := os.Getwd()
@@ -115,7 +123,7 @@ func openTerminal(parent context.Context, mode, name string, pr config.Profile) 
 		return LaunchIssue("directory")
 	}
 	args := terminalArgs(host, mode, cwd, codxs, pr.ID)
-	if len(args) == 0 {
+	if len(args) == 0 && mode != "window" {
 		return errTerminal
 	}
 	cfg, err := config.Load()
@@ -128,11 +136,23 @@ func openTerminal(parent context.Context, mode, name string, pr config.Profile) 
 	}
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
-	if err = exec.CommandContext(ctx, bin, args...).Run(); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+	return dispatchTerminal(ctx, mode, bin, args, func() error {
+		return systemWindow(codxs, cwd, pr.ID)
+	})
+}
+
+func dispatchTerminal(ctx context.Context, mode, bin string, args []string, fallback func() error) error {
+	if len(args) != 0 {
+		if exec.CommandContext(ctx, bin, args...).Run() == nil {
+			return nil
 		}
-		return errTerminal
 	}
-	return nil
+	// A timeout leaves delivery uncertain. Never dispatch a second session.
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if mode == "window" {
+		return fallback()
+	}
+	return errTerminal
 }

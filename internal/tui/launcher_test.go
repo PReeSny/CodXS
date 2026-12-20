@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"os"
 	"slices"
 	"strings"
@@ -268,11 +269,11 @@ func TestNewWindowWezTermCLI(t *testing.T) {
 	t.Setenv("WEZTERM_UNIX_SOCKET", "demo")
 	const cli = "C:/demo/wezterm.exe"
 	t.Setenv("WEZTERM_EXECUTABLE", cli)
-	if host, bin := nativeTerminal("window"); host != "wezterm" || bin != cli {
+	if host, bin := nativeTerminal("window", "C:/demo/wezterm-gui.exe"); host != "wezterm" || bin != cli {
 		t.Fatal(host, bin)
 	}
 	t.Setenv("WEZTERM_EXECUTABLE", "wezterm.exe")
-	if host, _ := nativeTerminal("window"); host != "" {
+	if host, _ := nativeTerminal("window", "C:/demo/wezterm-gui.exe"); host != "" {
 		t.Fatal("accepted relative path")
 	}
 }
@@ -416,4 +417,44 @@ func TestDefaultByMouseAndKey(t *testing.T) {
 	p.move(-1)
 	line := strings.Split(ansi.Strip(p.View()), "\n")[p.h-1]
 	set(p.mouse(tea.MouseMsg{Button: tea.MouseButtonLeft, X: strings.Index(line, "Default"), Y: p.h - 1}), "alpha")
+}
+
+func TestWindowHostRequiresMatchingTerminal(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("WT_SESSION", "session")
+	t.Setenv("WEZTERM_PANE", "0")
+	t.Setenv("WEZTERM_UNIX_SOCKET", "stale")
+	t.Setenv("WEZTERM_EXECUTABLE", "C:/other/wezterm.exe")
+	for _, image := range []string{"", "C:/demo/wezterm-gui.exe", "cmd.exe", "powershell.exe"} {
+		if host, _ := nativeTerminal("window", image); host != "" {
+			t.Fatal(image, host)
+		}
+	}
+	if host, bin := nativeTerminal("window", "C:/demo/WindowsTerminal.exe"); host != "wt" || !strings.HasSuffix(bin, `\Microsoft\WindowsApps\wt.exe`) {
+		t.Fatal(host, bin)
+	}
+}
+
+func TestSystemWindowFallback(t *testing.T) {
+	exe, cwd, id := "C:/app folder/codxs.exe", "C:/work; project", "stable"
+	calls := 0
+	fallback := func() error { calls++; return nil }
+	missing := t.TempDir() + "/missing.exe"
+	launch := func(ctx context.Context, mode string, args []string) error {
+		return dispatchTerminal(ctx, mode, missing, args, fallback)
+	}
+	if err := launch(t.Context(), "window", terminalArgs("wt", "window", cwd, exe, id)); err != nil || calls != 1 {
+		t.Fatal(err, calls)
+	}
+	if err := launch(t.Context(), "window", []string{"missing"}); err != nil || calls != 2 {
+		t.Fatal(err, calls)
+	}
+	if err := launch(t.Context(), "tab", []string{"missing"}); err != errTerminal || calls != 2 {
+		t.Fatal(err, calls)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := launch(ctx, "window", nil); err != context.Canceled || calls != 2 {
+		t.Fatal(err, calls)
+	}
 }
