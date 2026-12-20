@@ -204,7 +204,7 @@ function Get-CodXSRelease {
     $api="https://api.github.com/repos/$Repository/releases"
     if($Version){
         $tag='v'+($Version -creplace '^v','')
-        if($tag -cnotmatch $tagPattern){throw 'Invalid version. Use a version such as 0.8.0-rc.2.'}
+        if($tag -cnotmatch $tagPattern){throw 'Invalid version. Use a version such as 0.8.0-rc.3.'}
     }
     $best=$null
     $page=1

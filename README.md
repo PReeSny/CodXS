@@ -11,11 +11,11 @@
 
 - Switch workspaces by account and compare usage limits and reset times.
 - Set a default workspace or bind a project to one.
-- Review MCP servers, skills and [global Codex instructions](docs/CLI.md#global-instructions) before sharing them.
+- Share MCP servers, skills and [global Codex instructions](docs/CLI.md#global-instructions) across workspaces.
 
 ## Installation
 
-CodXS 0.8.0-rc.2 requires Windows x64 and a separate installation of Codex CLI.
+CodXS 0.8.0-rc.3 requires Windows x64 and a separate installation of Codex CLI.
 
 **Quick install** · Run in Windows PowerShell 5.1 or PowerShell 7.
 
@@ -29,7 +29,7 @@ This command downloads and executes the [public installer](https://preesny.githu
 codxs
 ```
 
-**Manual installation** · Download the ZIP from the [release page](https://github.com/PReeSny/CodXS/releases/tag/v0.8.0-rc.2), verify it against a trusted copy of `SHA256SUMS` and extract the entire archive.
+**Manual installation** · Download the ZIP from the [release page](https://github.com/PReeSny/CodXS/releases/tag/v0.8.0-rc.3), verify it against a trusted copy of `SHA256SUMS` and extract the entire archive.
 
 ```powershell
 .\install.ps1
@@ -47,6 +47,12 @@ CodXS automatically looks for a trusted `codex.exe`. If it cannot verify your in
 Choose **Import existing account** to review the detected Codex home. Confirm the folder and choose whether to make it your default workspace. You can also sign in separately or skip setup and return with **a**.
 
 Import references the original folder. Conversations, sessions, settings, MCPs and skills stay in place. An existing login can be reused while valid. The original `codex` command runs independently, but both tools use the same account state in an imported folder. Signing out affects both.
+
+## Shared Resources
+
+On a new installation, the first managed workspace becomes the source. New managed workspaces receive eligible resources when you add them. CodXS checks again before launch. Changing the default with **f** leaves the source unchanged.
+
+Edit the source workspace’s global `AGENTS.md` normally. CodXS copies the document into a managed block above each recipient’s personal notes. In **Settings → Shared Resources**, change the source, exclude a workspace or pause sharing without deleting copies. Open **Review changes** for existing instructions, protected commands, conflicts and recovery.
 
 ## Keybindings
 

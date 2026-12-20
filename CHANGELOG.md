@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0-rc.3
+
+- Start sharing eligible resources from the first managed workspace on new installations.
+- Sync global Codex instructions while preserving personal notes. Review adoption, conflicts and undo per workspace.
+- Keep protected resources pending while independent updates proceed. Allow launches when sharing fails.
+- Preserve existing preferences and require review before older policies can distribute instructions.
+
 ## 0.8.0-rc.2
 
 - Discover trusted Codex executables across installation methods and repair moved paths from Settings.

@@ -16,7 +16,7 @@ Path = pathlib.Path
 scripts = Path(__file__).resolve().parent
 admin = (scripts / 'codxs-admin.ps1').read_bytes()
 setup = (scripts / 'install.ps1').read_text(encoding='utf8')
-version = '0.8.0-rc.2'
+version = '0.8.0-rc.3'
 stable = '0.7.0'
 
 

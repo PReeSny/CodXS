@@ -3,8 +3,14 @@
 Choose one installation method per Windows user. Close active sessions and make a private backup of the data directory before changing versions. Compare the ZIP hash with its entry in a trusted copy of `SHA256SUMS` before extraction.
 
 ```powershell
-Get-FileHash .\codxs-0.8.0-rc.2-windows-amd64.zip -Algorithm SHA256
+Get-FileHash .\codxs-0.8.0-rc.3-windows-amd64.zip -Algorithm SHA256
 ```
+
+## Shared Resources
+
+Upgrades keep the current source and explicit switches. An older registry without a source policy keeps its legacy behavior. If the instructions preference was absent, it appears on, but prior approvals do not cover personal instructions. Inspect the source and use **Review changes** before the first copy.
+
+Before returning to RC.2, pause sharing and back up the registry, catalog, instruction recovery data and workspace files together. RC.2 cannot manage instruction blocks. They remain visible to Codex. Remove them through **Review changes** first if needed. Keep the source unchanged while using RC.2. Changing it resets publication history, including the saved instruction preferences. After upgrading again, verify the source, switches and preview before resuming.
 
 ## PowerShell
 

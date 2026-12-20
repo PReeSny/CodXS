@@ -6,7 +6,7 @@ import (
 	"github.com/PReeSny/codxs/internal/cli"
 )
 
-var version = "0.8.0-rc.2"
+var version = "0.8.0-rc.3"
 
 func main() {
 	app := cli.New(version)

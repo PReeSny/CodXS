@@ -26,7 +26,7 @@ Check exit status and `ok` on every query. Inspect `partial` and per-workspace f
 
 `codxs open --id ID [ARGS...]` starts in the current directory. `codxs run [--unmanaged] [--no-sharing] [--project PATH] --id ID -- [ARGS...]` passes arguments after the separator to Codex. It honors an explicit project or the workspace start directory. Pinning an ID bypasses binding selection and project session mirroring. A missing, unknown or ambiguous ID fails. Never retry with a different registration.
 
-Use `codxs run --unmanaged --no-sharing --id ID -- ARGS` to skip both reviewed automatic distribution and legacy MCP and skill inheritance before launch. This flag applies to one run, leaves installed resources available and preserves global policy. Other runs still follow that policy and may update shared destinations. Place the flag before the selector and separator. Arguments after `--` go to Codex.
+Use `codxs run --unmanaged --no-sharing --id ID -- ARGS` to skip both automatic distribution and legacy MCP and skill inheritance before launch. This flag applies to one run, leaves installed resources available and preserves global policy. Other runs still follow that policy and may update shared destinations. Place the flag before the selector and separator. Arguments after `--` go to Codex.
 
 For individual queries, distinguish a missing CLI (codex_missing), an invalid path (codex_path_invalid), an incompatible executable (codex_incompatible) and an unconfigured portable copy (portable_unconfigured). Only authentication_failed and session_expired indicate an authentication problem. Retry communication_failed after checking connectivity. Missing quota data alone does not establish that a session expired.
 
@@ -58,7 +58,7 @@ Use `permissions NAME yolo --confirm` only with explicit authorization. Legacy `
 | permissions NAME custom SANDBOX APPROVAL | Use read-only or workspace-write with on-request or never |
 | permissions NAME yolo --confirm | Explicitly authorize unrestricted execution |
 | identity NAME or --all | Check authenticated identity and matching workspaces without exposing email. Never merge ambiguous registrations |
-| sharing recipient NAME on or off | Include or exclude a managed recipient, or explicitly grant or withdraw external consent. Review again |
+| sharing recipient NAME on or off | Include or exclude a managed recipient, or explicitly grant or withdraw external consent. Review external changes |
 | capabilities | List supported operations, flags and build version |
 | list | Sorted profiles, stable IDs, local paths, ownership and default |
 | show NAME | Exact profile, no fallback |
@@ -78,12 +78,12 @@ Use `permissions NAME yolo --confirm` only with explicit authorization. Legacy `
 | settings expand never / last / remember / always | Legacy setting retained for compatibility. The launcher always shows workspace rows |
 | settings session MODE | Launcher only. Use replace (default), tab or window. Legacy right and down values in settings and ui.json map to window. Explicit CLI launches stay in the current terminal |
 | settings email full / masked / hidden | Email display only. Default masked. Keep account JSON free of addresses |
-| sharing status / source NAME or --clear | Select a source by permanent ID. Never auto-select |
-| sharing enabled on or off | Pause sharing without losing scope. Re-enabling requires review and leaves automatic sync off. Without a source, opening skips distribution. |
-| sharing mcp / skills / instructions / auto on or off | Configure source policy. Scope changes require preview |
+| sharing status / source NAME or --clear | Change or clear the source. Its registration ID survives renames |
+| sharing enabled on or off | Pause sharing without losing scope. Check automatic sync after resuming an older policy. Without a source, opening skips distribution. |
+| sharing mcp / skills / instructions / auto on or off | Configure each resource and automatic sync independently |
 | sharing preview | Review added, updated, retained, incompatible, conflicts, targets, pending, failed and external |
 | sharing sync REVIEW [--prefer-source] | Recompute the plan. Require the preview digest. Replacing catalog conflicts needs explicit approval |
-| sharing sync auto | Only after opt-in and first reviewed sync. Check status and approved |
+| sharing sync auto | Apply eligible changes under the current policy. Inspect status and pending |
 | settings [KEY VALUE or themes or reset] | Read or change CodXS UI preferences or list installed themes |
 | skills list / inspect NAME | Package names and metadata only |
 | skills create/edit/import NAME PATH | Trusted directory with SKILL.md, distributed to managed profiles |
@@ -119,7 +119,11 @@ Use `permissions NAME yolo --confirm` only with explicit authorization. Legacy `
 
 ## Sharing and diagnostics
 
-Workspace labels never select a login. Use a registration ID where supported or pass the exact registration name. Managed destinations are included by default. The status field `excluded` lists managed exclusions. Removing a destination from distribution leaves existing copies intact. A group never authorizes copying authentication or sessions. Source sharing reads local definitions and skips managed copies. Enabling source policy replaces implicit inheritance on launch and creation with reviewed synchronization. Do not execute a real sync without a reviewed preview. Preserve external references. The interactive workspace has Accounts and Settings. Use Settings → Shared Resources for source selection, recipients and reviewed distribution. Configure the resources in Codex itself. A successful sync verifies configuration distribution only. Runtime operation, login and readiness remain unverified. Catalog administration, daemon controls and technical registration names remain available through existing commands.
+Workspace labels never select a login. Use a registration ID where supported or pass the exact registration name. Managed destinations are included by default. The status field `excluded` lists managed exclusions. Removing a destination from distribution leaves existing copies intact. A group never authorizes copying authentication or sessions. Source sharing reads local definitions and skips managed copies. New installations enable sharing, all three resource types and automatic sync. The first managed registration sets the source inside the registry lock. Clearing or removing the source suspends distribution until you choose another. Changing the default does not select a source.
+
+Registration, launch and existing UI checks apply eligible updates. Automatic sync accepts validated endpoints without credential references and single-file documentation skills. New or changed commands, credential references and multi-file skills need review. Imported sources require manual sync. External destinations require consent and review of changes. The JSON `approved` field records a reviewed policy. It is separate from eligibility for routine managed updates. Turning off automatic sync leaves manual sync available. Turning off a resource stops its updates without removing copies.
+
+Preserve external references. The interactive workspace has Accounts and Settings. Use Settings → Shared Resources for source selection, recipients and reviewed distribution. Configure the resources in Codex itself. A successful sync verifies configuration distribution only. Runtime operation, login and readiness remain unverified. Catalog administration, daemon controls and technical registration names remain available through existing commands.
 
 Use a private native CODXS_CATALOG_HOME per OS outside all auth and profile directories. The Windows launcher sets the catalog directory. Without the variable, the library uses CODXS_HOME/shared. Review [catalog v1](CATALOG-V1.md) before implementing another adapter. Snapshot publication and per-profile reconciliation are separate. Read pending even on success. Never share credential values or automatically ingest control skills.
 
@@ -127,7 +131,7 @@ Account, identity, models and limits can use temporary app-server queries. Usage
 
 ### Global Instructions
 
-In **Settings → Shared Resources**, choose **Copy from** and **Share with**, enable **Global Instructions** and open **Review changes**. The option starts off and works on its own. Use **View differences** to inspect a proposed block before applying it. Imported workspaces require explicit consent and a fresh review for updates.
+Global Instructions works independently of MCP servers and skills. In **Settings → Shared Resources**, use **Copy from** and **Share with** to adjust the scope. Open **Review changes** for a preview. Use **View differences** to inspect a proposed block before applying it. Imported workspaces require explicit consent and a fresh review for updates.
 
 ```powershell
 codxs sharing source Atlas
@@ -137,11 +141,11 @@ codxs sharing preview
 codxs sharing sync REVIEW
 ```
 
-Replace `REVIEW` with the preview's `review` value. JSON v1 includes the `instructions` switch, `instruction_source` and per-profile `instructions` states. Instruction text stays out of JSON. After approval, automatic sync checks for edits on the usual triggers, including launches and subsequent checks for new managed workspaces. Use `run --no-sharing` to skip distribution for one launch.
+Replace `REVIEW` with the preview's `review` value. JSON v1 includes the `instructions` switch, `instruction_source` and per-profile `instructions` states. Instruction text stays out of JSON. Older policies without an instructions preference require review before copying existing instructions. Use `run --no-sharing` to skip distribution for one launch.
 
 CodXS reads the source home’s UTF-8 `AGENTS.md` and prepends a managed block to each recipient’s file. Keep personal notes below that block. A missing, empty or suspicious source pauses copying. Check the source for secrets before sharing. Detection is heuristic. Before switching to a source that has received a block, remove that block through the previous sharing policy. Ambiguous markers, unsafe links and files over 16 MiB require local attention.
 
-Existing nonempty files stay pending until you decide how to share them, even if the source changes. For a byte-for-byte match, choose **Adopt existing instructions** and confirm. This wraps the existing text once. Undo restores the original text and keeps later personal notes. For separate personal instructions, **Share above personal instructions** preserves the entire file below the shared block. If the documents overlap, review them manually. CodXS never guesses which lines to delete. Review and approve the overall policy separately to enable automatic updates.
+Existing nonempty files stay pending until you decide how to share them, even if the source changes. For a byte-for-byte match, choose **Adopt existing instructions** and confirm. This wraps the existing text once. Undo restores the original text and keeps later personal notes. For separate personal instructions, **Share above personal instructions** preserves the entire file below the shared block. If the documents overlap, review them manually. CodXS never guesses which lines to delete. Other eligible managed destinations can continue syncing.
 
 **Keep local changes** protects an edited block. **Restore shared instructions** requires confirmation. Turning the switch off leaves copies in place. In **Review changes**, choose **Remove or undo shared instructions** to remove a block or undo the last change while keeping later personal edits. Either action pauses updates for that recipient until you restore sharing. The private registry holds a SHA-256 integrity record and the previous file for each updated registration.
 
