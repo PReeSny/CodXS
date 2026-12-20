@@ -43,7 +43,7 @@ foreach($n in 'USERPROFILE','HOME','APPDATA','LOCALAPPDATA','CODEX_HOME','CODXS_
 }
 if((Get-Item $root).LinkType -or (Test-Path $env:CODXS_CODEX_BIN)){throw 'unexpected filesystem'}
 & "$repo\scripts\require-windows-x64.ps1"
-"PASS isolated $Job $root" |Tee-Object -Append "$Lab\isolation.log"
+"PASS isolated $Job $root" |Tee-Object -Append "$Lab\isolation-$Job.log"
 if($Job -in 'admin','package'){
  $binary=Get-Item -LiteralPath "$Lab\bin\codxs-dev.exe"
  if($binary.LinkType -or $binary.Directory.LinkType){throw 'Unsafe binary path'}
@@ -56,6 +56,10 @@ switch($Job){
  $pkg,$name=$case.Split('/')
  & $go test "./internal/$pkg" -run '^$' -fuzz "^Fuzz${name}$" -fuzztime 10s
  }
+ }
+ 'window' {
+ $env:CODXS_TEST_NEW_CONSOLE='1'
+ & $go test ./internal/tui -count=1 -run '^TestIsolatedWindow$' -v
  }
  'frames' {
  $env:CODXS_TEST_FRAMES="$Lab/frames"

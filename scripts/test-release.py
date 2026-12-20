@@ -128,7 +128,7 @@ function Set-CodXSUserPath([string]$Value) { $env:Path=$Value }
     external.mkdir()
     for file in ('auth.json','config.toml','session_index.jsonl','history.jsonl','sessions/demo.jsonl','skills/local/SKILL.md'):
         dest=external/file
-        dest.parent.mkdir(exist_ok=True)
+        dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(b'{}' if file.endswith(('json','jsonl')) else b'[mcp_servers.demo]\ncommand="fixture"')
     db = sqlite3.connect(external/'state_5.sqlite')
     assert db.execute('pragma journal_mode=wal').fetchone()[0]=='wal'

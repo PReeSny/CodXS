@@ -98,7 +98,7 @@ func Configure(pin string, portable bool) {
 		}
 		name = PortableUnconfigured
 		if !portable {
-			name = unavailable
+			name = NativeUnavailable
 		}
 	}
 	if os.Setenv("CODXS_CODEX_BIN", name) != nil {
@@ -106,4 +106,4 @@ func Configure(pin string, portable bool) {
 	}
 }
 
-const unavailable = "<native-unavailable>"
+const NativeUnavailable = "<native-unavailable>"

@@ -33,7 +33,7 @@ func QueryTemporary(parent context.Context, token, account string, fields QueryF
 	var limits TemporaryProfile
 	var failed error = codex.Communication
 	exe := os.Getenv("CODXS_CODEX_BIN")
-	if !filepath.IsAbs(exe) && exe != codex.PortableUnconfigured {
+	if !filepath.IsAbs(exe) && exe != codex.PortableUnconfigured && exe != codex.NativeUnavailable {
 		return limits, codex.Invalid
 	}
 	runner, err := codex.Find()

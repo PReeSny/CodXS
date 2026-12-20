@@ -125,3 +125,16 @@ func TestSetupDiscovery(t *testing.T) {
 		t.Fatal("rediscovery")
 	}
 }
+
+func TestMissingCLIStopsBeforeAdd(t *testing.T) {
+	p := synthetic(t)
+	clear(p.cfg.Profiles)
+	t.Setenv("CODXS_CODEX_BIN", filepath.Join(t.TempDir(), "missing", "codex.exe"))
+	p.call = func(_, _ string, args ...string) (any, error) {
+		t.Fatal("unexpected registration", args)
+		return nil, nil
+	}
+	if cmd := p.do("add"); cmd != nil || p.action != "nativeMenu" || p.working != "" {
+		t.Fatal(p.action)
+	}
+}
