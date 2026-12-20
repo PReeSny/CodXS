@@ -315,6 +315,7 @@ func TestAccountOpening(t *testing.T) {
 
 func TestAccountRefinement(t *testing.T) {
 	p := synthetic(t)
+	p.settings["bars"] = "classic"
 	for _, n := range []string{"alpha", "beta"} {
 		pr := p.cfg.Profiles[n]
 		pr.Group = "Team"

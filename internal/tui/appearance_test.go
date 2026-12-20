@@ -14,13 +14,16 @@ import (
 func TestAppearanceDefaultsAndBars(t *testing.T) {
 	p := synthetic(t)
 	t.Setenv("TERM", "xterm-256color")
-	for key, want := range map[string]string{"spacing": "compact", "selection": "arrow", "alignment": "centered", "bars": "classic", "theme": "Monochrome", "background": "native"} {
+	for key, want := range map[string]string{"spacing": "compact", "selection": "arrow", "alignment": "centered", "bars": "blocks", "startup": "Accounts", "paths": "hide", "theme": "Monochrome", "background": "native"} {
 		if p.settings[key] != want {
 			t.Fatal(key)
 		}
 		if err := p.settings.Set(key, "invalid!"); err == nil {
 			t.Fatal(key)
 		}
+	}
+	if !strings.Contains(ansi.Strip(p.View()), "Accounts") || !strings.Contains(p.usageBar(50, 23), "■·") {
+		t.Fatal("expected Accounts with block bars")
 	}
 	for _, mode := range strings.Fields("classic smooth blocks text") {
 		p.settings["bars"] = mode

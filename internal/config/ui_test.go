@@ -47,3 +47,58 @@ func TestUISettings(t *testing.T) {
 		}
 	}
 }
+
+func TestUIInstallationDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		name, ui, bars, startup string
+		existing                bool
+	}{
+		{"new", "", "blocks", "Accounts", false},
+		{"existing registry", "", "classic", "Profiles", true},
+		{"partial", `{"refresh":"120"}`, "classic", "Profiles", true},
+		{"custom", `{"bars":"smooth","startup":"Settings","paths":"show","selection":"underline"}`, "smooth", "Settings", true},
+		{"before first account", `{"bars":"classic","startup":"Profiles"}`, "classic", "Profiles", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Setenv("CODXS_HOME", root)
+			ui := filepath.Join(root, "ui.json")
+			if tc.existing {
+				if err := os.WriteFile(filepath.Join(root, "config.json"), []byte("{}"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.ui != "" {
+				if err := os.WriteFile(ui, []byte(tc.ui), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			check := func() {
+				t.Helper()
+				s, err := LoadUI()
+				if err != nil || s["bars"] != tc.bars || s["startup"] != tc.startup {
+					t.Fatal(s, err)
+				}
+			}
+			check()
+			if err := Transaction(true, func(*Config) error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+			if tc.ui == "" {
+				if _, err := os.Stat(ui); !os.IsNotExist(err) {
+					t.Fatal("preview created ui.json")
+				}
+			}
+			if err := Save(New()); err != nil {
+				t.Fatal(err)
+			}
+			check()
+			if tc.existing || tc.ui != "" {
+				b, err := os.ReadFile(ui)
+				if string(b) != tc.ui || (tc.ui == "" && !os.IsNotExist(err)) {
+					t.Fatal("existing preferences changed", string(b), err)
+				}
+			}
+		})
+	}
+}

@@ -15,7 +15,7 @@ import (
 type UISettings map[string]string
 
 func DefaultUI() UISettings {
-	return UISettings{"spacing": "compact", "selection": "arrow", "alignment": "centered", "bars": "classic", "session": "replace", "email": "masked", "theme": "Monochrome", "background": "native", "colors": "#101010 #EDEDED #AAAAAA #292929", "mouse": "on", "expand": "last", "startup": "Profiles", "refresh": "60", "time": "local", "paths": "hide", "keys": "j k h l / r q"}
+	return UISettings{"spacing": "compact", "selection": "arrow", "alignment": "centered", "bars": "blocks", "session": "replace", "email": "masked", "theme": "Monochrome", "background": "native", "colors": "#101010 #EDEDED #AAAAAA #292929", "mouse": "on", "expand": "last", "startup": "Accounts", "refresh": "60", "time": "local", "paths": "hide", "keys": "j k h l / r q"}
 }
 
 var paletteRE = regexp.MustCompile(`^#[0-9a-fA-F]{6}( #[0-9a-fA-F]{6}){3}$`)
@@ -134,12 +134,18 @@ func LoadUI() (UISettings, error) {
 	}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
+		// Older installations could have a registry but no saved UI settings.
+		if _, statErr := os.Lstat(filepath.Join(filepath.Dir(path), "config.json")); !errors.Is(statErr, os.ErrNotExist) {
+			defaults["bars"], defaults["startup"] = "classic", "Profiles"
+		}
 		return defaults, nil
 	}
 	var overrides UISettings
 	if err != nil || json.Unmarshal(b, &overrides) != nil {
 		return defaults, errors.New("invalid ui.json")
 	}
+	// Partial settings files also inherit the original defaults.
+	defaults["bars"], defaults["startup"] = "classic", "Profiles"
 	if overrides["startup"] == "Usage" {
 		overrides["startup"] = "Profiles"
 	}
@@ -181,6 +187,30 @@ func UpdateUI(key, value string, preview bool) (UISettings, error) {
 	if preview {
 		return s, nil
 	}
+	return writeUI(path, s)
+}
+
+// Seed only the changed preferences when saving a new registry for the first
+// time. Never replace settings already saved before adding the first account.
+func seedUI(registry string) error {
+	if _, err := os.Lstat(registry); !errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	path := filepath.Join(filepath.Dir(registry), "ui.json")
+	unlock, err := lockConfig(path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	defaults := DefaultUI()
+	_, err = writeUI(path, UISettings{"bars": defaults["bars"], "startup": defaults["startup"]})
+	return err
+}
+
+func writeUI(path string, s UISettings) (UISettings, error) {
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return nil, err

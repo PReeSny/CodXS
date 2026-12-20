@@ -377,6 +377,9 @@ func savePath(path string, cfg *Config) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
+	if err := seedUI(path); err != nil {
+		return err
+	}
 	if err := os.Rename(tmpPath, path); err != nil {
 		return err
 	}

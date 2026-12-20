@@ -15,6 +15,7 @@ func TestClassicAccountsSnapshot(t *testing.T) {
 	// Expanded and focused accounts at three terminal sizes.
 	t.Setenv("TERM", "xterm-256color")
 	p := synthetic(t)
+	p.settings["bars"] = "classic"
 	p.now = time.Unix(1700000000, 0)
 	for _, n := range p.names() {
 		pr := p.cfg.Profiles[n]
