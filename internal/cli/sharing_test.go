@@ -52,12 +52,13 @@ func TestSourceReviewAndIsolation(t *testing.T) {
 		t.Fatalf("unexpected selection %v, want start directory %q", d, root)
 	}
 	invokeCodXS(t, 1, "workspace", "select", "missing")
-	invokeCodXS(t, 1, "sharing", "preview")
+	if run("sharing", "status")["source_id"] != source["id"] {
+		t.Fatal("first registration")
+	}
 	run("sharing", "source", "source")
 	run("sharing", "mcp", "on")
 	run("sharing", "skills", "on")
 	run("sharing", "auto", "on")
-	invokeCodXS(t, 1, "sharing", "sync", "auto")
 	preview := run("sharing", "preview")
 	if len(preview["added"].([]any)) != 2 || len(preview["incompatible"].([]any)) != 2 || read(out) != "model='mine'\n" {
 		t.Fatal(preview)
@@ -102,7 +103,7 @@ func TestSourceReviewAndIsolation(t *testing.T) {
 		t.Fatal("source not stable")
 	}
 	run("sharing", "source", "target")
-	invokeCodXS(t, 1, "sharing", "sync", "auto")
+	run("sharing", "sync", "auto")
 	if run("sharing", "status")["approved"] != false {
 		t.Fatal("source switch")
 	}
@@ -185,7 +186,7 @@ func TestManagedExclusionSurvivesRename(t *testing.T) {
 		t.Fatal("approval persisted")
 	}
 	invokeCodXS(t, 1, "sharing", "sync", digest)
-	invokeCodXS(t, 1, "sharing", "sync", "auto")
+	run("sharing", "sync", "auto")
 	invokeCodXS(t, 1, "sharing", "recipient", "origin", "off")
 	run("rename", "first", "renamed")
 	plan := run("sharing", "preview")
@@ -255,7 +256,7 @@ func TestDoctorSharingScopeAndBlockIntegrity(t *testing.T) {
 	if len(profiles) != 2 || profiles["amber"].(map[string]any)["error"] != "mcp_unavailable" || profiles["green"].(map[string]any)["changed"] != false || preview["approved"] != false || preview["auto"] != true {
 		t.Fatal(preview)
 	}
-	invokeCodXS(t, 1, "sharing", "sync", "auto")
+	run("sharing", "sync", "auto")
 	doctor := func() string {
 		var log strings.Builder
 		app := App{Out: &log, Err: &log}

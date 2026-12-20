@@ -46,9 +46,42 @@ func sourceServers(home string) (map[string]any, error) {
 // MergeSource overlays compatible, locally authored resources. Never import the
 // managed block back into the catalog, or infer deletion from a missing source.
 func (c *Catalog) MergeSource(home string, mcp, skills bool, previous map[string]string) (SourcePlan, error) {
+	return c.PlanSource(home, mcp, skills, previous, false)
+}
+
+// Commands, credential references and multi-file skills need a fresh review.
+func needsReview(v any) bool {
+	switch x := v.(type) {
+	case map[string]any:
+		return x["command"] != nil || x["bearer_token_env_var"] != nil || x["env_http_headers"] != nil
+	case Bundle:
+		return len(x) != 1 || x["SKILL.md"].Executable
+	}
+	return false
+}
+
+// Keep the last published version of a pending item available to managed
+// recipients only while the catalog still matches its verified digest.
+func (c Catalog) ManagedView(plan SourcePlan, previous map[string]string) *Catalog {
+	digests := maps.Clone(plan.Digests)
+	for _, key := range plan.Retained {
+		digests[key] = previous[key]
+	}
+	plan.Digests = digests
+	return c.RecipientView(plan)
+}
+
+func (c *Catalog) PlanSource(home string, mcp, skills bool, previous map[string]string, auto bool) (SourcePlan, error) {
 	p := SourcePlan{Digests: map[string]string{}}
 	accept := func(key string, old, v any) bool {
 		sum := digestValue(v)
+		unchanged := old != nil && digestValue(old) == sum
+		untrusted := needsReview(v) && previous[key] != sum
+		diverged := old == nil && previous[key] != "" || old != nil && previous[key] != digestValue(old)
+		if auto && (untrusted || !unchanged && (needsReview(old) || diverged)) {
+			p.Conflicts = append(p.Conflicts, key)
+			return false
+		}
 		p.Digests[key] = sum
 		switch {
 		case old == nil && previous[key] != "":
@@ -68,7 +101,11 @@ func (c *Catalog) MergeSource(home string, mcp, skills bool, previous map[string
 	if mcp {
 		servers, e := sourceServers(home)
 		if e != nil {
-			return p, e
+			if !auto {
+				return p, e
+			}
+			p.Incompatible = append(p.Incompatible, "mcp/[source unavailable]")
+			servers = nil
 		}
 		for _, n := range sortedKeys(servers) {
 			v := servers[n]
@@ -89,12 +126,20 @@ func (c *Catalog) MergeSource(home string, mcp, skills bool, previous map[string
 	if skills {
 		dir := filepath.Join(home, "skills")
 		info, e := os.Lstat(dir)
-		if e == nil && !info.IsDir() {
-			return p, ErrUnsafe
+		var entries []os.DirEntry
+		if e == nil {
+			if !info.IsDir() {
+				e = ErrUnsafe
+			} else {
+				entries, e = os.ReadDir(dir)
+			}
 		}
-		entries, e := os.ReadDir(dir)
 		if e != nil && !os.IsNotExist(e) {
-			return p, ErrStorage
+			if !auto {
+				return p, ErrStorage
+			}
+			p.Incompatible = append(p.Incompatible, "skills/[source unavailable]")
+			entries = nil
 		}
 		for _, entry := range entries {
 			n := entry.Name()

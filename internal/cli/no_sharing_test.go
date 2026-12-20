@@ -47,6 +47,13 @@ func TestRunNoSharing(t *testing.T) {
 	t.Setenv("CODXS_CODEX_BIN", exe)
 	t.Setenv("CODXS_FIXTURE_RUN", "1")
 	run := func(args ...string) object { return invokeCodXS(t, 0, args...) }
+	// Start with an existing registry without source policy to exercise legacy inheritance.
+	if e := os.MkdirAll("registry", 0700); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile("registry/config.json", []byte("{}"), 0600); e != nil {
+		t.Fatal(e)
+	}
 	target := run("add", "target")
 	normal := run("add", "normal")
 	dst := target["home"].(string)

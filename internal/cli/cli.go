@@ -150,7 +150,7 @@ Shared resources
   sharing sync REVIEW --adopt-instructions|--prepend-instructions NAME
   sharing sync REVIEW --keep-instructions|--restore-instructions NAME
   sharing sync REVIEW --remove-instructions|--rollback-instructions NAME
-  Configure shared resources in Codex. Review changes before syncing.
+  Configure resources in Codex. Review protected changes in Settings.
 
 Advanced and maintenance
   --json capabilities           Automation v1 and aliases
@@ -194,6 +194,7 @@ func (a *App) cmdAdd(args []string) int {
 		return a.fail(err)
 	}
 	profileHome := ""
+	var syncID string
 	err := a.transaction(a.preview, func(cfg *config.Config) error {
 		for existing := range cfg.Profiles {
 			if strings.EqualFold(existing, name) {
@@ -250,6 +251,18 @@ func (a *App) cmdAdd(args []string) int {
 			return err
 		}
 		cfg.Profiles[name] = newProfile
+		// The registry lock orders competing first registrations.
+		if s := cfg.Sharing; s != nil {
+			if s.FirstManaged {
+				s.FirstManaged = false
+				if !s.Disabled && s.SourceID == "" {
+					s.SourceID = newProfile.ID
+				}
+			}
+			if s.Auto && !s.Disabled && s.SourceID != "" && s.SourceID != newProfile.ID {
+				syncID = newProfile.ID
+			}
+		}
 		if cfg.DefaultProfile == "" {
 			cfg.DefaultProfile = name
 		}
@@ -264,6 +277,10 @@ func (a *App) cmdAdd(args []string) int {
 	})
 	if err != nil {
 		return a.fail(err)
+	}
+	if syncID != "" {
+		worker := App{Out: io.Discard, Err: io.Discard, selected: name, expectedID: syncID}
+		worker.sharing([]string{"sync", "auto"})
 	}
 	fmt.Fprintf(a.Out, "Added profile %q\nCODEX_HOME: %s\n", name, profileHome)
 	if *store == "keyring" {

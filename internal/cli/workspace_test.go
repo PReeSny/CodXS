@@ -239,7 +239,7 @@ func TestFirstUseNoSourceAfterRemoval(t *testing.T) {
 	}
 	run("sharing", "enabled", "on")
 	status = run("sharing", "status")
-	if status["auto"] != false || status["approved"] != false || status["source"] != src || !status["enabled"].(bool) {
+	if status["auto"] != true || status["approved"] != false || status["source"] != src || !status["enabled"].(bool) {
 		t.Fatal(status)
 	}
 	if run("sharing", "preview")["review"] == "" {

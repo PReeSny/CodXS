@@ -101,8 +101,21 @@ func (a *App) cmdMCPInclusion(action string, args []string) int {
 		}
 		p = config.SetMCPExcluded(p, server, action == "exclude")
 		a.result = object{"name": name, "id": p.ID, "external": p.External, "excluded": p.ExcludedMCPServers}
-		if _, err := a.syncMCPProfile(p, !a.preview, cfg.Sharing); err != nil {
-			return err
+		if s := cfg.Sharing; s == nil {
+			if _, err := a.syncMCPProfile(p, !a.preview, nil); err != nil {
+				return err
+			}
+		} else if !p.External && !s.Disabled && s.MCP && !s.Excluded[p.ID] && cfg.SharingSource() != "" {
+			root, err := config.SharedCodexHome()
+			if err != nil {
+				return err
+			}
+			if err = sharedmcp.Locked(root, func(c *sharedmcp.Catalog) error {
+				_, e := c.SyncMCP(p.CodexHome, p.ExcludedMCPServers, !a.preview)
+				return e
+			}); err != nil {
+				return err
+			}
 		}
 		cfg.Profiles[name] = p
 		return nil

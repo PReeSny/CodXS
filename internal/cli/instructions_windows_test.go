@@ -34,7 +34,7 @@ func TestGlobalInstructions(t *testing.T) {
 	state := func(n string) string {
 		return run("sharing", "preview")["profiles"].(object)[n].(object)["instructions"].(object)["state"].(string)
 	}
-	if run("sharing", "status")["instructions"] != false {
+	if run("sharing", "status")["instructions"] != true {
 		t.Fatal("default")
 	}
 	src := file(run("add", "origin")["home"].(string))
@@ -57,7 +57,7 @@ func TestGlobalInstructions(t *testing.T) {
 	put(src, "\ufeff"+first)
 	put(dst, "\ufeff"+local)
 	put(filepath.Join(external, "AGENTS.override.md"), "Local priority")
-	invokeCodXS(t, 1, "sharing", "sync", "auto")
+	auto()
 	stale := review()
 	put(dst, "\ufeff"+local+"!")
 	invokeCodXS(t, 1, "sharing", "sync", stale)
@@ -82,7 +82,7 @@ func TestGlobalInstructions(t *testing.T) {
 		}
 	}
 	run("sharing", "recipient", "reference", "on")
-	invokeCodXS(t, 1, "sharing", "sync", "auto")
+	auto()
 	apply()
 	if run("sharing", "preview")["profiles"].(object)["reference"].(object)["instructions"].(object)["override"] != true {
 		t.Fatal("override")
@@ -235,6 +235,8 @@ func TestConcurrentInstructionReview(t *testing.T) {
 	}
 	run("sharing", "source", "source")
 	run("sharing", "instructions", "on")
+	run("sharing", "mcp", "off")
+	run("sharing", "skills", "off")
 	catalog, e := config.SharedCodexHome()
 	if e != nil {
 		t.Fatal(e)

@@ -31,6 +31,7 @@ func synthetic(t testing.TB) *pane {
 		p.cfg.Profiles[n] = config.Profile{ID: n}
 	}
 	p.cfg.DefaultProfile = "alpha"
+	p.cfg.Sharing = nil // Existing registry without a sharing policy.
 	return p
 }
 func press(p *pane, s string) tea.Cmd { return p.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}) }

@@ -88,9 +88,12 @@ func (p *pane) resourceOptions() []line {
 	}
 	auto := "Off"
 	if s.Auto {
-		auto = "Requested"
-		if s.Approved {
-			auto = "Approved"
+		auto = "On"
+		if !s.ManagedAuto {
+			auto = "Requested"
+			if s.Approved {
+				auto = "Approved"
+			}
 		}
 	}
 	return append(opts,
@@ -222,9 +225,15 @@ func (p *pane) shareStatus() string {
 		state = "Blocked · choose resources"
 	case s.Status == "Sync failed":
 		return "Sync failed · review destinations"
-	case !s.Approved && s.Auto:
+	case p.cfg.Profiles[p.cfg.SharingSource()].External:
+		state = "External source · review changes"
+	case s.ReviewInstructions && s.Instructions:
+		state = "Review Global Instructions"
+	case s.ManagedAuto && s.Status == "":
+		state = "Ready"
+	case !s.ManagedAuto && !s.Approved && s.Auto:
 		state = "Auto sync requested · review required"
-	case !s.Approved:
+	case !s.ManagedAuto && !s.Approved:
 		state = "Review required"
 	case s.Status == "Review required":
 		state = s.Status
@@ -433,7 +442,7 @@ type autoResult struct {
 
 func (p *pane) autoSync() tea.Cmd {
 	s := p.cfg.Sharing
-	if p.call == nil || s == nil || s.Disabled || p.cfg.SharingSource() == "" || !s.Approved || !s.Auto || p.syncing || p.working != "" || p.mode != "" || p.now.Sub(p.lastSync) < time.Minute {
+	if p.call == nil || s == nil || s.Disabled || p.cfg.SharingSource() == "" || p.cfg.Profiles[p.cfg.SharingSource()].External || (!s.ManagedAuto && !s.Approved) || !s.Auto || p.syncing || p.working != "" || p.mode != "" || p.now.Sub(p.lastSync) < time.Minute {
 		return nil
 	}
 	p.syncing = true

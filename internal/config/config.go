@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -38,6 +39,16 @@ type Profile struct {
 	ExcludedMCPServers []string `json:"excluded_mcp_servers,omitempty"`
 }
 
+// RC.2 rewrites known fields only. Keep a source-bound copy of the
+// instruction preferences in its publication map. Resource keys always
+// begin with mcp/ or skills/. Never recover an approval from this record.
+const instructionPolicyKey = "instructions/v1"
+
+type instructionPolicy struct {
+	Source                            string
+	Enabled, History, Review, Managed bool
+}
+
 type Sharing struct {
 	// Older source policies were enabled implicitly. Keep a disabled policy
 	// non-nil so pausing distribution cannot turn legacy inheritance back on.
@@ -48,7 +59,10 @@ type Sharing struct {
 	Excluded                    map[string]bool `json:"excluded,omitempty"`
 	SourceID                    string
 	MCP, Skills, Auto, Approved bool
-	Instructions                bool `json:"instructions,omitempty"`
+	Instructions                bool `json:"instructions"`
+	FirstManaged                bool
+	ManagedAuto                 bool
+	ReviewInstructions          bool
 	InstructionHistory          bool `json:"instruction_history,omitempty"`
 	Status, Last                string
 	Published                   map[string]string
@@ -77,11 +91,8 @@ func (c *Config) NameByID(id string) (string, error) {
 
 func (c *Config) SharingSource() string {
 	if c.Sharing != nil && c.Sharing.SourceID != "" {
-		for name, pr := range c.Profiles {
-			if pr.ID == c.Sharing.SourceID {
-				return name
-			}
-		}
+		name, _ := c.NameByID(c.Sharing.SourceID)
+		return name
 	}
 	return ""
 }
@@ -238,7 +249,9 @@ func loadRegistry(unavailable map[string]Profile) (*Config, error) {
 func readRegistry(path string, unavailable map[string]Profile) (*Config, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return New(), nil
+		c := New()
+		c.Sharing = &Sharing{FirstManaged: true, ManagedAuto: true, MCP: true, Skills: true, Instructions: true, Auto: true}
+		return c, nil
 	}
 	if err != nil {
 		return nil, err
@@ -246,6 +259,23 @@ func readRegistry(path string, unavailable map[string]Profile) (*Config, error) 
 	cfg := New()
 	if err := json.Unmarshal(b, cfg); err != nil {
 		return nil, fmt.Errorf("invalid config %s: %w", path, err)
+	}
+	if cfg.Sharing != nil {
+		var old struct{ Sharing struct{ Instructions *bool } }
+		if err := json.Unmarshal(b, &old); err != nil {
+			return nil, err
+		}
+		if old.Sharing.Instructions == nil {
+			cfg.Sharing.Instructions = true
+			cfg.Sharing.ReviewInstructions = true
+			s := cfg.Sharing
+			var saved instructionPolicy
+			if json.Unmarshal([]byte(s.Published[instructionPolicyKey]), &saved) == nil && saved.Source != "" && saved.Source == s.SourceID {
+				s.Instructions, s.InstructionHistory, s.ReviewInstructions = saved.Enabled, saved.History, saved.Review
+				s.ManagedAuto = saved.Managed
+			}
+		}
+		delete(cfg.Sharing.Published, instructionPolicyKey)
 	}
 	if cfg.Version == 0 {
 		cfg.Version = CurrentVersion
@@ -324,11 +354,21 @@ func transaction(preview bool, offline map[string]Profile, mutate func(*Config) 
 	if err != nil {
 		return err
 	}
+	var before []byte
+	if offline != nil {
+		before, _ = json.Marshal(cfg.Sharing)
+	}
 	if err := mutate(cfg); err != nil {
 		return err
 	}
 	if preview {
 		return nil
+	}
+	if offline != nil {
+		after, _ := json.Marshal(cfg.Sharing)
+		if string(before) == string(after) {
+			return nil
+		}
 	}
 	for n, p := range offline {
 		cfg.Profiles[n] = p
@@ -376,7 +416,16 @@ func writeRegistry(path string, cfg *Config, offline map[string]Profile) error {
 		return err
 	}
 	cfg.Version = CurrentVersion
-	b, err := json.MarshalIndent(cfg, "", "  ")
+	disk := *cfg
+	if s := cfg.Sharing; s != nil && s.SourceID != "" {
+		copyPolicy := *s
+		copyPolicy.Published = map[string]string{}
+		maps.Copy(copyPolicy.Published, s.Published)
+		saved, _ := json.Marshal(instructionPolicy{s.SourceID, s.Instructions, s.InstructionHistory, s.ReviewInstructions, s.ManagedAuto})
+		copyPolicy.Published[instructionPolicyKey] = string(saved)
+		disk.Sharing = &copyPolicy
+	}
+	b, err := json.MarshalIndent(&disk, "", "  ")
 	if err != nil {
 		return err
 	}

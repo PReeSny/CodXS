@@ -63,23 +63,16 @@ func (a *App) preflight(cfg *config.Config, name string, p config.Profile) error
 	s := cfg.Sharing
 	// No source means no distribution. syncMCPProfile still sees the policy
 	// and cannot fall back to the legacy catalog. A configured source still
-	// requires the reviewed plan before automatic launch-time distribution.
+	// requires a valid policy before automatic launch-time distribution.
 	if s == nil || s.Disabled || !s.Auto || !s.MCP && !s.Skills && !s.Instructions || cfg.SharingSource() == "" {
 		return nil
 	}
-	if !s.Approved {
+	if cfg.Profiles[cfg.SharingSource()].External || !s.Approved && !s.ManagedAuto {
 		return nil
 	}
 	worker := App{Out: io.Discard, Err: io.Discard, expectedID: p.ID, selected: name}
-	if worker.sharing([]string{"sync", "auto"}) != 0 {
-		return tui.LaunchIssue("sharing")
-	}
-	d := worker.result.(object)
-	// A changed source revokes approval before projection. Keep using the
-	// local configuration, but still revalidate the launch target below.
-	if d["status"] == "Sync failed" {
-		return tui.LaunchIssue("sharing")
-	}
+	// Distribution is best effort. Always revalidate the selected registration.
+	worker.sharing([]string{"sync", "auto"})
 	current, e := config.LoadAvailable()
 	if e != nil || current.Profiles[name].ID != p.ID || current.Profiles[name].Preferences != p.Preferences || current.Profiles[name].CodexHome != p.CodexHome || current.Profiles[name].StartDir != p.StartDir || current.DefaultProfile != cfg.DefaultProfile {
 		return tui.LaunchIssue("changed")

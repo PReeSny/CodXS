@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/PReeSny/codxs/internal/config"
@@ -39,7 +38,7 @@ func (a *App) sharing(args []string) int {
 			return sharedmcp.ErrConflict
 		}
 		if c.Sharing == nil {
-			c.Sharing = &config.Sharing{Disabled: op == "status" || op == "enabled"}
+			c.Sharing = &config.Sharing{Disabled: op == "status" || op == "enabled", Instructions: true, ReviewInstructions: true}
 		}
 		s := c.Sharing
 		switch op {
@@ -47,7 +46,9 @@ func (a *App) sharing(args []string) int {
 			disabled := args[1] == "off"
 			if s.Disabled != disabled {
 				s.Disabled = disabled
-				s.Auto = false
+				if !s.ManagedAuto {
+					s.Auto = false
+				}
 				s.Approved = false
 				s.Status = "Preview required"
 			}
@@ -75,6 +76,7 @@ func (a *App) sharing(args []string) int {
 				s.Status = "Preview required"
 			}
 		case "source":
+			s.FirstManaged = false
 			id := ""
 			if args[1] != "--clear" {
 				pr, ok := c.Profiles[args[1]]
@@ -85,6 +87,7 @@ func (a *App) sharing(args []string) int {
 			}
 			if id != s.SourceID {
 				s.SourceID = id
+				s.ManagedAuto = id != "" && !c.Profiles[args[1]].External && !s.ReviewInstructions
 				s.Recipients = nil
 				s.Published = nil
 				s.Last = ""
@@ -101,6 +104,9 @@ func (a *App) sharing(args []string) int {
 				flag = &s.Instructions
 			}
 			value := args[1] == "on"
+			if op == "instructions" && !value {
+				s.ReviewInstructions = false
+			}
 			if *flag != value {
 				*flag = value
 				s.Approved = false
@@ -134,14 +140,14 @@ func (a *App) sharing(args []string) int {
 			return e
 		}
 		auto := op == "sync" && args[1] == "auto"
-		if auto && (!s.Auto || !s.Approved) {
+		if auto && (!s.Auto || !s.Approved && !s.ManagedAuto || c.Profiles[source].External || c.Profiles[source].Identity == "") {
 			return sharedmcp.ErrConflict
 		}
 		e = sharedmcp.LockedSharing(root, s.MCP || s.Skills, func(cat *sharedmcp.Catalog) error {
 			before, _ := json.Marshal(cat)
 			var privateRoot string
 			var instructions sharedmcp.InstructionSource
-			inspect := s.Instructions || s.InstructionHistory && !auto
+			inspect := s.Instructions && (!auto || !s.ReviewInstructions) || s.InstructionHistory && !auto
 			if inspect {
 				var err error
 				privateRoot, err = config.ManagerConfigDir()
@@ -157,7 +163,7 @@ func (a *App) sharing(args []string) int {
 			}
 			proofs := map[string]string{}
 			copies := map[string]sharedmcp.InstructionPlan{}
-			plan, e := cat.MergeSource(c.Profiles[source].CodexHome, s.MCP, s.Skills, s.Published)
+			plan, e := cat.PlanSource(c.Profiles[source].CodexHome, s.MCP, s.Skills, s.Published, auto)
 			if e != nil {
 				return e
 			}
@@ -168,11 +174,23 @@ func (a *App) sharing(args []string) int {
 				kind = "mcp"
 			}
 			view := cat.RecipientView(plan)
+			managed := cat
+			if auto {
+				managed = cat.ManagedView(plan, s.Published)
+			}
+			externalReview := auto && len(recipients) > 0 && (len(plan.Added)+len(plan.Updated)+len(plan.Conflicts) > 0 || !s.Approved)
+			if auto && len(recipients) > 0 {
+				for key, digest := range plan.Digests {
+					if s.Published[key] != digest {
+						externalReview = true
+					}
+				}
+			}
 			target := func(pr config.Profile) *sharedmcp.Catalog {
 				if pr.External {
 					return view
 				}
-				return cat
+				return managed
 			}
 			profiles := object{}
 			unavailable := []string{}
@@ -181,10 +199,10 @@ func (a *App) sharing(args []string) int {
 			ready := []string{}
 			for _, n := range config.SortedProfileNames(c) {
 				pr := c.Profiles[n]
-				if n == source || !pr.External && s.Excluded[pr.ID] {
+				if n == source || auto && pr.Identity == "" || !pr.External && s.Excluded[pr.ID] {
 					continue
 				}
-				if pr.External && (!s.Recipients[pr.ID] || pr.Identity == "") {
+				if pr.External && (externalReview || !s.Recipients[pr.ID] || pr.Identity == "") {
 					external = append(external, n)
 					continue
 				}
@@ -192,7 +210,7 @@ func (a *App) sharing(args []string) int {
 				if s.MCP || s.Skills {
 					d, _ = project(target(pr), pr, n, kind, false)
 				}
-				if inspect {
+				if inspect && (!auto || instructions.State != "Unavailable" || s.InstructionHistory) {
 					ip := instructions.Plan(privateRoot, pr, auto, "")
 					copies[n] = ip
 					proofs[n] = ip.Proof()
@@ -208,7 +226,7 @@ func (a *App) sharing(args []string) int {
 				}
 				if d["conflict"] == true || len(skills.Remove) > 0 {
 					// Local definitions always win. Do not let a local MCP block unrelated additions.
-					if pr.External && d["error"] == nil && len(skills.Remove) == 0 && d["changed"] == true {
+					if len(skills.Remove) == 0 && d["changed"] == true {
 						ready = append(ready, n)
 					}
 					pending = append(pending, n)
@@ -236,7 +254,7 @@ func (a *App) sharing(args []string) int {
 				if ip.Changed() && !slices.Contains(ready, n) {
 					ready = append(ready, n)
 				}
-				if s.Instructions && !ip.Changed() && ip.State != "No changes" && !slices.Contains(pending, n) {
+				if s.Instructions && (instructions.State != "Unavailable" || s.InstructionHistory) && !ip.Changed() && ip.State != "No changes" && !slices.Contains(pending, n) {
 					pending = append(pending, n)
 				}
 			}
@@ -249,7 +267,7 @@ func (a *App) sharing(args []string) int {
 			for name, pr := range c.Profiles {
 				ids[name] = pr.ID
 			}
-			proof, _ := json.Marshal([]any{source, s.SourceID, s.MCP, s.Skills, s.Instructions, instructions, proofs, s.Auto, ids, fmt.Sprintf("%x", sha256.Sum256(before)), cat.Revision(), profiles, external, excluded, plan})
+			proof, _ := json.Marshal([]any{source, s.SourceID, s.MCP, s.Skills, s.Instructions, s.ReviewInstructions, instructions, proofs, s.Auto, ids, fmt.Sprintf("%x", sha256.Sum256(before)), cat.Revision(), profiles, external, excluded, plan})
 			review := fmt.Sprintf("%x", sha256.Sum256(proof))
 			out["review"] = review
 			if op == "preview" {
@@ -301,20 +319,13 @@ func (a *App) sharing(args []string) int {
 			if a.preview {
 				return nil
 			}
-			newSkills := false
-			for _, key := range plan.Added {
-				if strings.HasPrefix(key, "skills/") {
-					newSkills = true
-				}
-			}
-			// Changing a reviewed executable or skill on an external target needs a fresh review.
-			if (len(plan.Conflicts) > 0 && !preferSource) || (auto && (newSkills || len(recipients) > 0 && (len(plan.Added)+len(plan.Updated) > 0))) {
+			if !auto && len(plan.Conflicts) > 0 && !preferSource {
 				s.Status = "Review required"
 				s.Approved = false
 				out["status"], out["approved"] = s.Status, false
 				return nil
 			}
-			changed := len(plan.Added)+len(plan.Updated)+len(plan.Conflicts) > 0
+			changed := len(plan.Added)+len(plan.Updated) > 0 || preferSource && len(plan.Conflicts) > 0
 			if changed {
 				if e := cat.Publish(root, before); e != nil {
 					return e
@@ -355,8 +366,22 @@ func (a *App) sharing(args []string) int {
 			}
 			// Approval covers the policy. A blocked recipient retains its own
 			// digest and cannot silently accept a replacement on the next run.
-			s.Approved = !s.Instructions || instructions.State == "Ready" || auto
+			if !auto {
+				s.Approved = true
+				if !c.Profiles[source].External {
+					s.ManagedAuto = true
+				}
+				if instructions.State == "Ready" {
+					s.ReviewInstructions = false
+				}
+			}
+			if len(plan.Conflicts) > 0 && !preferSource || externalReview {
+				s.Approved = false
+			}
 			s.Status = "In sync"
+			if auto && out["status"] == "Updated" {
+				s.Status = "Updated"
+			}
 			if changed || len(ready) > 0 {
 				s.Status = "Updated"
 			}
@@ -368,8 +393,11 @@ func (a *App) sharing(args []string) int {
 			}
 			if len(unavailable) > 0 {
 				s.Status = "Sync failed"
-			} else {
+			} else if !auto || changed || len(ready) > 0 {
 				s.Last = time.Now().UTC().Format(time.RFC3339)
+			}
+			if len(plan.Conflicts) > 0 && !preferSource || externalReview {
+				s.Status = "Review required"
 			}
 			out["failed"] = unavailable
 			out["status"], out["approved"], out["last_sync"], out["pending"], out["revision"] = s.Status, s.Approved, s.Last, pending, cat.Revision()
