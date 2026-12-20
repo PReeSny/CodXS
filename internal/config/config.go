@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/PReeSny/codxs/internal/pathutil"
 	"github.com/gofrs/flock"
 )
 
@@ -430,8 +431,9 @@ func NormalizePath(path string) (string, error) {
 		return "", err
 	}
 	abs = filepath.Clean(abs)
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
-		abs = resolved
+	abs, err = pathutil.Optional(abs)
+	if err != nil {
+		return "", err
 	}
 	if runtime.GOOS == "windows" {
 		abs = strings.ToLower(abs)

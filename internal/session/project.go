@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/PReeSny/codxs/internal/pathutil"
 	"github.com/gofrs/flock"
 )
 
@@ -287,7 +288,7 @@ func normalizeExistingDir(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	resolved, err := filepath.EvalSymlinks(abs)
+	resolved, err := pathutil.Resolve(abs)
 	if err != nil {
 		return "", fmt.Errorf("resolve project path %s: %w", abs, err)
 	}
@@ -312,7 +313,7 @@ func rejectSymlink(path string) error {
 	if err != nil {
 		return fmt.Errorf("inspect %s: %w", path, err)
 	}
-	if info.Mode()&os.ModeSymlink != 0 {
+	if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 		return fmt.Errorf("refusing symbolic link %s", path)
 	}
 	return nil

@@ -30,7 +30,7 @@ func TestSameTestDir(t *testing.T) {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	resolved, err := filepath.EvalSymlinks(dir)
+	resolved, err := config.NativePath(dir)
 	if err != nil || !sameTestDir(resolved, dir) {
 		t.Fatalf("resolved directory %q differs from %q: %v", resolved, dir, err)
 	}

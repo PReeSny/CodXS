@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/PReeSny/codxs/internal/pathutil"
 )
 
 // Native registries only. DrvFS and UNC do not share a reliable lock namespace.
@@ -18,8 +20,9 @@ func NativePath(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if target, e := filepath.EvalSymlinks(abs); e == nil {
-		abs = target
+	abs, err = pathutil.Optional(abs)
+	if err != nil {
+		return "", err
 	}
 	if runtime.GOOS == "windows" && strings.HasPrefix(abs, "\\\\") {
 		return "", errors.New("network or WSL home requires native registry")

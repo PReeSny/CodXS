@@ -26,15 +26,14 @@ func TestSetupDiscovery(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	// Discovery resolves aliases, including the runner's short TEMP prefix.
-	wantCustom, err := filepath.EvalSymlinks(custom)
+	// Resolve only the parent. The expected children must remain distinct
+	// even when TEMP itself uses an 8.3 alias or an NTFS junction.
+	parent, err := config.NativePath(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantStandard, err := filepath.EvalSymlinks(standard)
-	if err != nil {
-		t.Fatal(err)
-	}
+	wantCustom := filepath.Join(parent, "João Studio")
+	wantStandard := filepath.Join(parent, ".codex")
 	customID, err := config.DirectoryID(custom)
 	if err != nil {
 		t.Fatal(err)

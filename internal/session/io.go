@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/PReeSny/codxs/internal/pathutil"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -259,7 +260,11 @@ func rewriteCWD(value map[string]any, root, rel string, canonical bool) bool {
 	if canonical {
 		payload["cwd"] = portableRoot(filepath.FromSlash(rel))
 	} else {
-		payload["cwd"] = filepath.Join(root, filepath.FromSlash(rel))
+		cwd := filepath.Join(root, filepath.FromSlash(rel))
+		if _, ok := relativeWithin(root, cwd); !ok {
+			return false
+		}
+		payload["cwd"] = cwd
 	}
 	return true
 }
@@ -275,13 +280,13 @@ func relativeWithin(root, path string) (string, bool) {
 	if !filepath.IsAbs(path) {
 		return "", false
 	}
-	cleanRoot := filepath.Clean(root)
-	cleanPath := filepath.Clean(path)
-	if resolved, err := filepath.EvalSymlinks(cleanRoot); err == nil {
-		cleanRoot = resolved
+	cleanRoot, err := pathutil.Optional(filepath.Clean(root))
+	if err != nil {
+		return "", false
 	}
-	if resolved, err := filepath.EvalSymlinks(cleanPath); err == nil {
-		cleanPath = resolved
+	cleanPath, err := pathutil.Optional(filepath.Clean(path))
+	if err != nil {
+		return "", false
 	}
 	if runtime.GOOS == "windows" {
 		cleanRoot = strings.ToLower(cleanRoot)
