@@ -1,3 +1,4 @@
+
 # CodXS
 
 **Codex eXtended Sessions** is a terminal workspace manager for Codex on Windows. Switch accounts, check usage limits and open a project with the right workspace.
@@ -14,9 +15,21 @@
 
 ## Installation
 
-CodXS 0.8.0-rc.2 requires Windows x64 and a separate installation of Codex CLI. Verify `codxs-0.8.0-rc.2-windows-amd64.zip` against a trusted copy of `SHA256SUMS` and extract the entire archive.
+CodXS 0.8.0-rc.2 requires Windows x64 and a separate installation of Codex CLI.
 
-**PowerShell** · From the extracted folder, run the installer in Windows PowerShell 5.1 or PowerShell 7.
+**Quick install** · Run in Windows PowerShell 5.1 or PowerShell 7.
+
+```powershell
+irm https://preesny.github.io/CodXS/install.ps1 -UseBasicParsing | iex
+```
+
+This command downloads and executes the [public installer](https://preesny.github.io/CodXS/install.ps1). Review the script before running it.
+
+```powershell
+codxs
+```
+
+**Manual installation** · Download the ZIP from the [release page](https://github.com/PReeSny/CodXS/releases/tag/v0.8.0-rc.2), verify it against a trusted copy of `SHA256SUMS` and extract the entire archive.
 
 ```powershell
 .\install.ps1
