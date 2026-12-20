@@ -28,7 +28,7 @@ func TestFirstUseLabelsAndSharing(t *testing.T) {
 		t.Fatal("expected expanded group without focus")
 	}
 	p.cfg.Sharing = &config.Sharing{MCP: true, Auto: true}
-	if len(p.resourceOptions()) != 7 || !strings.Contains(p.shareStatus(), "Blocked") {
+	if len(p.resourceOptions()) != 8 || !strings.Contains(p.shareStatus(), "Blocked") {
 		t.Fatal(p.shareStatus())
 	}
 	p.cfg.Sharing.SourceID = a

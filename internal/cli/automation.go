@@ -133,11 +133,11 @@ func (a *App) perform(op string, args []string) int {
 			"launch_by_id":        "open --id ID [ARGS...]",
 			"run_by_id":           "run --id ID -- [ARGS...]",
 			"query_by_id":         []string{"show", "identity", "account", "models", "limits", "effective", "instances", "usage", "mcps"},
-			"sharing_sync":        []string{"REVIEW", "REVIEW --prefer-source", "auto"},
+			"sharing_sync":        []string{"REVIEW", "REVIEW --prefer-source", "auto", "REVIEW --adopt-instructions NAME", "REVIEW --prepend-instructions NAME", "REVIEW --keep-instructions NAME", "REVIEW --restore-instructions NAME", "REVIEW --remove-instructions NAME", "REVIEW --rollback-instructions NAME"},
 			"workspace_selection": "NAME [ID]",
 			"email_modes":         []string{"full", "masked", "hidden"},
 			"commands":            []string{"identity", "permissions", "effective", "workspace", "sharing", "capabilities", "settings", "catalog", "skills", "list", "show", "doctor", "current", "default", "add", "import", "rollback", "rename", "model", "effort", "yolo", "models", "limits", "account", "usage", "mcps", "instances", "daemon", "bindings", "mcp", "remove", "bind", "unbind"},
-			"subcommands":         object{"settings": []string{"themes", "reset"}, "workspace": []string{"list", "select", "label", "group", "start-dir", "default"}, "sharing": []string{"enabled", "recipient", "status", "source", "mcp", "skills", "auto", "preview", "sync"}, "catalog": resourceActions, "skills": resourceActions, "daemon": []string{"start", "status", "stop"}, "mcp": resourceActions},
+			"subcommands":         object{"settings": []string{"themes", "reset"}, "workspace": []string{"list", "select", "label", "group", "start-dir", "default"}, "sharing": []string{"enabled", "recipient", "status", "source", "mcp", "skills", "instructions", "auto", "preview", "sync"}, "catalog": resourceActions, "skills": resourceActions, "daemon": []string{"start", "status", "stop"}, "mcp": resourceActions},
 			"compatibility":       object{"mcp": []string{"include", "exclude"}},
 			"flags":               []string{"--json", "--dry-run"}, "version": a.Version,
 		}

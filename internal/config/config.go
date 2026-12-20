@@ -48,6 +48,8 @@ type Sharing struct {
 	Excluded                    map[string]bool `json:"excluded,omitempty"`
 	SourceID                    string
 	MCP, Skills, Auto, Approved bool
+	Instructions                bool `json:"instructions,omitempty"`
+	InstructionHistory          bool `json:"instruction_history,omitempty"`
 	Status, Last                string
 	Published                   map[string]string
 }
@@ -211,7 +213,12 @@ func SharedMCPConfigPath() (string, error) {
 	return filepath.Join(home, "config.toml"), nil
 }
 
-func Load() (*Config, error) {
+func Load() (*Config, error) { return loadRegistry(nil) }
+
+// LoadAvailable is a read-only launch view. A disconnected sharing peer
+// must neither become a launch target nor prevent opening a healthy home.
+func LoadAvailable() (*Config, error) { return loadRegistry(map[string]Profile{}) }
+func loadRegistry(unavailable map[string]Profile) (*Config, error) {
 	path, err := ConfigPath()
 	if err != nil {
 		return nil, err
@@ -221,10 +228,14 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	defer unlock()
-	return loadPath(path)
+	cfg, e := readRegistry(path, unavailable)
+	if e == nil && len(unavailable) > 0 && len(cfg.Profiles) == 0 {
+		cfg.SkipSetup = true
+	}
+	return cfg, e
 }
 
-func loadPath(path string) (*Config, error) {
+func readRegistry(path string, unavailable map[string]Profile) (*Config, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return New(), nil
@@ -259,8 +270,11 @@ func loadPath(path string) (*Config, error) {
 			return nil, fmt.Errorf("invalid profile in config: %w", err)
 		}
 	}
-	if err := validateHomes(cfg); err != nil {
+	if err := validateHomes(cfg, unavailable); err != nil {
 		return nil, err
+	}
+	for n := range unavailable {
+		delete(cfg.Profiles, n)
 	}
 	return cfg, nil
 }
@@ -284,6 +298,16 @@ func Save(cfg *Config) error {
 // each other's changes even when each individual rename is atomic.
 func Update(mutate func(*Config) error) error { return Transaction(false, mutate) }
 func Transaction(preview bool, mutate func(*Config) error) error {
+	return transaction(preview, nil, mutate)
+}
+
+// SharingTransaction isolates offline registrations during planning. Only
+// sharing preferences can change. Restore all registrations before saving.
+func SharingTransaction(preview bool, mutate func(*Config, map[string]Profile) error) error {
+	offline := map[string]Profile{}
+	return transaction(preview, offline, func(c *Config) error { return mutate(c, offline) })
+}
+func transaction(preview bool, offline map[string]Profile, mutate func(*Config) error) error {
 	if mutate == nil {
 		return errors.New("config update function is required")
 	}
@@ -296,7 +320,7 @@ func Transaction(preview bool, mutate func(*Config) error) error {
 		return err
 	}
 	defer unlock()
-	cfg, err := loadPath(path)
+	cfg, err := readRegistry(path, offline)
 	if err != nil {
 		return err
 	}
@@ -306,7 +330,10 @@ func Transaction(preview bool, mutate func(*Config) error) error {
 	if preview {
 		return nil
 	}
-	return savePath(path, cfg)
+	for n, p := range offline {
+		cfg.Profiles[n] = p
+	}
+	return writeRegistry(path, cfg, offline)
 }
 
 func lockConfig(path string) (func(), error) {
@@ -340,11 +367,12 @@ func lockConfigMode(path string, shared bool) (func(), error) {
 	return func() { _ = lock.Unlock() }, nil
 }
 
-func savePath(path string, cfg *Config) error {
+func savePath(path string, cfg *Config) error { return writeRegistry(path, cfg, nil) }
+func writeRegistry(path string, cfg *Config, offline map[string]Profile) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	if err := validateHomes(cfg); err != nil {
+	if err := validateHomes(cfg, offline); err != nil {
 		return err
 	}
 	cfg.Version = CurrentVersion

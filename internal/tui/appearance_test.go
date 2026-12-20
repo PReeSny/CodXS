@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/PReeSny/codxs/internal/config"
+	"github.com/PReeSny/codxs/internal/sharedmcp"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -189,7 +190,7 @@ func TestSharedResourcesKeyboard(t *testing.T) {
 		t.Fatal("sharing must start collapsed")
 	}
 	p.cfg.Sharing = &config.Sharing{SourceID: "alpha", MCP: true}
-	want := []string{"enabled", "source", "recipients", "mcp", "skills", "auto", "preview"}
+	want := []string{"enabled", "source", "recipients", "mcp", "skills", "instructions", "auto", "preview"}
 	opts := p.resourceOptions()
 	if len(opts) != len(want) {
 		t.Fatal(opts)
@@ -315,5 +316,82 @@ func TestSettingsColumnsAndContext(t *testing.T) {
 	key(tea.KeyTab)
 	if p.section != 0 {
 		t.Fatal("tab failed")
+	}
+}
+
+func TestInstructionSelector(t *testing.T) {
+	p := synthetic(t)
+	p.cfg.Sharing = &config.Sharing{SourceID: "alpha"}
+	p.do("sharedMenu")
+	p.Update(tea.WindowSizeMsg{Width: 104, Height: 30})
+	for y, row := range strings.Split(ansi.Strip(p.View()), "\n") {
+		if x := strings.Index(row, "Global Instructions"); x >= 0 {
+			p.Update(tea.MouseMsg{X: lipgloss.Width(row[:x]), Y: y, Button: tea.MouseButtonLeft})
+			break
+		}
+	}
+	if p.settingKey != "instructions" || p.mode != "pick" || p.choice != 0 {
+		t.Fatal("mouse selector", p.mode, p.settingKey)
+	}
+	p.key(tea.KeyMsg{Type: tea.KeyDown})
+	if p.choice != 1 || p.cfg.Sharing.Instructions {
+		t.Fatal("navigation wrote configuration")
+	}
+	p.key(tea.KeyMsg{Type: tea.KeyEsc})
+	if p.mode != "" || p.cfg.Sharing.Instructions {
+		t.Fatal("escape")
+	}
+	p.key(tea.KeyMsg{Type: tea.KeySpace})
+	if p.mode != "pick" || p.settingKey != "instructions" {
+		t.Fatal("space")
+	}
+	p.key(tea.KeyMsg{Type: tea.KeyDown})
+	cmd := p.key(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil || p.working != "sharing" {
+		t.Fatal("expected setting transaction")
+	}
+}
+func TestReviewExistingInstructions(t *testing.T) {
+	for _, verb := range []string{"adopt", "prepend"} {
+		p := synthetic(t)
+		p.Update(tea.WindowSizeMsg{Width: 110, Height: 40})
+		p.do("sharedMenu")
+		p.cfg.Sharing = &config.Sharing{SourceID: "alpha", Instructions: true}
+		plan := sharedmcp.InstructionPlan{State: "Conflict", Adopt: verb == "adopt", Prepend: verb == "prepend"}
+		p.showReview(record{"enabled": true, "instructions": true, "skills": false, "mcp": false, "source": "alpha", "source_id": "alpha", "review": "token", "profiles": record{"beta": record{"id": "beta", "instructions": plan}}, "pending": []string{"beta"}, "excluded": []string{"gamma"}})
+		if p.menu()[p.choice].value != "keep/beta" {
+			t.Fatal("default must keep local content")
+		}
+		index := slices.IndexFunc(p.menu(), func(o option) bool { return o.value == verb+"/beta" })
+		if index < 0 {
+			t.Fatal("missing contextual action", verb)
+		}
+		p.choice = index
+		if p.submit() != nil || p.mode != "confirm" || p.submit() != nil || p.working != "" {
+			t.Fatal("unguarded action")
+		}
+		p.key(tea.KeyMsg{Type: tea.KeyEsc})
+		if p.action != "review" || p.working != "" {
+			t.Fatal("lost review on cancel")
+		}
+		p.choice = index
+		p.submit()
+		called := false
+		p.call = func(_, _ string, args ...string) (any, error) {
+			called = true
+			if strings.Join(args, " ") != "sharing sync token --"+verb+"-instructions beta" {
+				t.Fatal(args)
+			}
+			return record{}, nil
+		}
+		p.edit = []rune("yes")
+		cmd := p.submit()
+		if cmd == nil {
+			t.Fatal("no confirmation")
+		}
+		cmd()
+		if !called {
+			t.Fatal("missing reviewed request")
+		}
 	}
 }

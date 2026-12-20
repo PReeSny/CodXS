@@ -126,7 +126,7 @@ func openTerminal(parent context.Context, mode, name string, pr config.Profile) 
 	if len(args) == 0 && mode != "window" {
 		return errTerminal
 	}
-	cfg, err := config.Load()
+	cfg, err := config.LoadAvailable()
 	if err != nil {
 		return LaunchIssue("registry")
 	}

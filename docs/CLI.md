@@ -80,7 +80,7 @@ Use `permissions NAME yolo --confirm` only with explicit authorization. Legacy `
 | settings email full / masked / hidden | Email display only. Default masked. Keep account JSON free of addresses |
 | sharing status / source NAME or --clear | Select a source by permanent ID. Never auto-select |
 | sharing enabled on or off | Pause sharing without losing scope. Re-enabling requires review and leaves automatic sync off. Without a source, opening skips distribution. |
-| sharing mcp / skills / auto on or off | Configure source policy. Scope changes require preview |
+| sharing mcp / skills / instructions / auto on or off | Configure source policy. Scope changes require preview |
 | sharing preview | Review added, updated, retained, incompatible, conflicts, targets, pending, failed and external |
 | sharing sync REVIEW [--prefer-source] | Recompute the plan. Require the preview digest. Replacing catalog conflicts needs explicit approval |
 | sharing sync auto | Only after opt-in and first reviewed sync. Check status and approved |
@@ -124,6 +124,30 @@ Workspace labels never select a login. Use a registration ID where supported or 
 Use a private native CODXS_CATALOG_HOME per OS outside all auth and profile directories. The Windows launcher sets the catalog directory. Without the variable, the library uses CODXS_HOME/shared. Review [catalog v1](CATALOG-V1.md) before implementing another adapter. Snapshot publication and per-profile reconciliation are separate. Read pending even on success. Never share credential values or automatically ingest control skills.
 
 Account, identity, models and limits can use temporary app-server queries. Usage and mcps require an explicitly started profile daemon. Check top-level partial even on success and inspect per-profile failures before retrying. Errors may include a hint. Unavailable RPCs return code 1. Null windows and reset times are unknown. Never infer unlimited access from missing data.
+
+### Global Instructions
+
+In **Settings → Shared Resources**, choose **Copy from** and **Share with**, enable **Global Instructions** and open **Review changes**. The option starts off and works on its own. Use **View differences** to inspect a proposed block before applying it. Imported workspaces require explicit consent and a fresh review for updates.
+
+```powershell
+codxs sharing source Atlas
+codxs sharing instructions on
+codxs sharing auto on
+codxs sharing preview
+codxs sharing sync REVIEW
+```
+
+Replace `REVIEW` with the preview's `review` value. JSON v1 includes the `instructions` switch, `instruction_source` and per-profile `instructions` states. Instruction text stays out of JSON. After approval, automatic sync checks for edits on the usual triggers, including launches and subsequent checks for new managed workspaces. Use `run --no-sharing` to skip distribution for one launch.
+
+CodXS reads the source home’s UTF-8 `AGENTS.md` and prepends a managed block to each recipient’s file. Keep personal notes below that block. A missing, empty or suspicious source pauses copying. Check the source for secrets before sharing. Detection is heuristic. Before switching to a source that has received a block, remove that block through the previous sharing policy. Ambiguous markers, unsafe links and files over 16 MiB require local attention.
+
+Existing nonempty files stay pending until you decide how to share them, even if the source changes. For a byte-for-byte match, choose **Adopt existing instructions** and confirm. This wraps the existing text once. Undo restores the original text and keeps later personal notes. For separate personal instructions, **Share above personal instructions** preserves the entire file below the shared block. If the documents overlap, review them manually. CodXS never guesses which lines to delete. Review and approve the overall policy separately to enable automatic updates.
+
+**Keep local changes** protects an edited block. **Restore shared instructions** requires confirmation. Turning the switch off leaves copies in place. In **Review changes**, choose **Remove or undo shared instructions** to remove a block or undo the last change while keeping later personal edits. Either action pauses updates for that recipient until you restore sharing. The private registry holds a SHA-256 integrity record and the previous file for each updated registration.
+
+For a single reviewed operation, append one of `--adopt-instructions NAME`, `--prepend-instructions NAME`, `--keep-instructions NAME`, `--restore-instructions NAME`, `--remove-instructions NAME` or `--rollback-instructions NAME` to `sharing sync REVIEW`. Run a new preview after each operation. `--prefer-source` applies only to catalog conflicts.
+
+[Codex loads guidance at startup](https://developers.openai.com/codex/guides/agents-md/). A nonempty global `AGENTS.override.md` takes precedence. Project instructions load separately and have a default combined limit of 32 KiB. CodXS leaves overrides and project files alone. Start a new Codex session to pick up changes.
 
 ## Response format
 

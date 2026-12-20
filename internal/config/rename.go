@@ -47,7 +47,7 @@ func WithProfile(name string, selected Profile, launch func() error) error {
 		return err
 	}
 	defer unlock()
-	c, err := loadPath(path)
+	c, err := readRegistry(path, map[string]Profile{})
 	if err != nil {
 		return err
 	}

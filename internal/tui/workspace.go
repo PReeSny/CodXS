@@ -76,7 +76,7 @@ func (p *pane) reload() tea.Cmd {
 	}
 	p.reloading = true
 	base := p.cfg
-	return func() tea.Msg { cfg, err := config.Load(); return registryRead{base, cfg, err} }
+	return func() tea.Msg { cfg, err := config.LoadAvailable(); return registryRead{base, cfg, err} }
 }
 
 type pulse time.Time
@@ -114,6 +114,7 @@ type pane struct {
 	lastSync                                time.Time
 	syncing                                 bool
 	review                                  string
+	instructionPlans                        map[string]sharedmcp.InstructionPlan
 	lastProfile, lastID, lastQuery, addedID string
 	backdrop                                backdrop
 	terminalW, terminalH                    int
@@ -179,7 +180,7 @@ func newPane(ctx context.Context, filter string, call operation, launch func(str
 			stamp = info.ModTime()
 		}
 	}
-	cfg, err := config.Load()
+	cfg, err := config.LoadAvailable()
 	if err != nil {
 		return nil, err
 	}
@@ -547,7 +548,7 @@ func (p *pane) apply(action string, args ...string) tea.Cmd {
 			switch action {
 			case "settings", "catalog", "review", "admin":
 			default:
-				r.cfg, r.err = config.Load()
+				r.cfg, r.err = config.LoadAvailable()
 				if r.err != nil {
 					r.action = "registry"
 				}
@@ -626,10 +627,10 @@ func (p *pane) finish(m result) tea.Cmd {
 	}
 	if m.err != nil && (m.action == "review" || m.action == "sharing") {
 		p.sharedMenu()
-		p.notice = "Choose a source account and enable MCPs or skills first"
+		p.notice = "Choose a source account and choose resources first"
 		if m.err.Error() == "review_required" {
 			p.notice = "Plan changed · select Review changes again"
-		} else if s := p.cfg.Sharing; s != nil && s.SourceID != "" && (s.MCP || s.Skills) {
+		} else if s := p.cfg.Sharing; s != nil && s.SourceID != "" && (s.MCP || s.Skills || s.Instructions) {
 			p.notice = "Check access to the source and destinations · preview again"
 		}
 		return nil
@@ -896,7 +897,7 @@ func (p *pane) login(name string, fresh bool) tea.Cmd {
 				}
 				return nil
 			}); e == nil {
-				cfg, e := config.Load()
+				cfg, e := config.LoadAvailable()
 				return result{action: "loginUnavailable", cfg: cfg, err: e}
 			}
 		}

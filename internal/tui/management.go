@@ -98,11 +98,13 @@ func (p *pane) resourceOptions() []line {
 		p.settingRow("share/recipients", "Share with", ""),
 		p.settingRow("share/mcp", "MCP servers", onOff(s.MCP)),
 		p.settingRow("share/skills", "Skills", onOff(s.Skills)),
+		p.settingRow("share/instructions", "Global Instructions", onOff(s.Instructions)),
 		p.settingRow("share/auto", "Sync automatically", auto),
 		p.settingRow("share/preview", "Review changes", ""))
 }
 func (p *pane) sharedMenu() {
 	p.mode, p.action = "", ""
+	p.instructionPlans = nil
 	p.parents = nil
 	p.focused = true
 	if p.field < 2 || p.field >= 2+len(p.resourceOptions()) {
@@ -197,13 +199,13 @@ func (p *pane) changeSharing(v string) tea.Cmd {
 			p.notice = "Choose a source first"
 			return nil
 		}
-		if !s.MCP && !s.Skills {
-			p.notice = "Choose MCPs or skills first"
+		if !s.MCP && !s.Skills && !s.Instructions && !s.InstructionHistory {
+			p.notice = "Choose resources first"
 			return nil
 		}
 		return p.apply("review", "sharing", "preview")
-	case "mcp", "skills", "auto":
-		p.selectValue(v, map[string]string{"auto": "Sync automatically", "mcp": "MCP servers", "skills": "Skills"}[v])
+	case "mcp", "skills", "instructions", "auto":
+		p.selectValue(v, map[string]string{"auto": "Sync automatically", "mcp": "MCP servers", "skills": "Skills", "instructions": "Global Instructions"}[v])
 	}
 	return nil
 }
@@ -216,14 +218,16 @@ func (p *pane) shareStatus() string {
 	switch {
 	case p.cfg.SharingSource() == "":
 		state = "Blocked · choose a source"
-	case !s.MCP && !s.Skills:
-		state = "Blocked · choose MCPs or skills"
+	case !s.MCP && !s.Skills && !s.Instructions && !s.InstructionHistory:
+		state = "Blocked · choose resources"
 	case s.Status == "Sync failed":
 		return "Sync failed · review destinations"
 	case !s.Approved && s.Auto:
 		state = "Auto sync requested · review required"
 	case !s.Approved:
 		state = "Review required"
+	case s.Status == "Review required":
+		state = s.Status
 	case s.Status == "Pending conflicts" || s.Status == "Incompatible resources":
 		state = s.Status
 	case s.Status == "Updated" && s.Last != "":
@@ -246,9 +250,19 @@ func (p *pane) showReview(d record) {
 	source, _ := d["source"].(string)
 	s := p.cfg.Sharing
 	valid := s != nil && !s.Disabled && d["source_id"] == s.SourceID && p.review != "" && source != "" && source == p.cfg.SharingSource() &&
-		d["enabled"] == true && (s.MCP || s.Skills) && d["mcp"] == s.MCP && d["skills"] == s.Skills
+		d["enabled"] == true && (s.MCP || s.Skills || s.Instructions || s.InstructionHistory) && (d["instructions"] == true) == s.Instructions && d["mcp"] == s.MCP && d["skills"] == s.Skills
 	labels := p.sharingLabels()
 	add("Source", firstDisplay(labels[source], "Unavailable"))
+	p.instructionPlans = map[string]sharedmcp.InstructionPlan{}
+	if src, ok := d["instruction_source"].(sharedmcp.InstructionSource); ok {
+		add("Global Instructions", src.State)
+		if src.Override {
+			add("Override", "Global override may take precedence")
+		}
+		if src.State == "Conflict" {
+			add("Source", "Check for a received block or unsafe content")
+		}
+	}
 	add("", "Destinations")
 	profiles, _ := d["profiles"].(record)
 	targets := list("targets")
@@ -294,6 +308,13 @@ func (p *pane) showReview(d record) {
 			state = "Unavailable"
 		}
 		add(labels[n], state)
+		if ip, ok := detail["instructions"].(sharedmcp.InstructionPlan); ok {
+			p.instructionPlans[n] = ip
+			add("    Instructions", ip.State)
+			if ip.Override {
+				add("    Override", "Global override may take precedence")
+			}
+		}
 		overrides, _ := detail["local_overrides"].([]string)
 		excluded, _ := detail["excluded"].([]string)
 		for _, k := range overrides {
@@ -319,7 +340,12 @@ func (p *pane) showReview(d record) {
 	if d["skills"] == true {
 		resources = append(resources, "Skills")
 	}
-	add("Resources", strings.Join(resources, " · "))
+	if s != nil && s.Instructions {
+		resources = append(resources, "Global Instructions")
+	}
+	if len(resources) > 0 {
+		add("Resources", strings.Join(resources, " · "))
+	}
 	for _, kind := range []struct{ key, label string }{
 		{"added", "Add"}, {"updated", "Update"}, {"retained", "Keep"}, {"incompatible", "Incompatible · skip"}, {"conflicts", "Conflict"},
 	} {
@@ -357,11 +383,46 @@ func (p *pane) showReview(d record) {
 		result = "Only ready destinations will change"
 	}
 	add("Result", result)
-	if canApply {
+	maintenance := false
+	if valid {
+		for _, n := range p.orderedNames() {
+			ip, ok := p.instructionPlans[n]
+			if !ok {
+				continue
+			}
+			choice := func(label, verb string) {
+				p.choices = append(p.choices, option{"", label + " · " + labels[n], verb + "/" + n})
+			}
+			if ip.State == "Conflict" {
+				choice("Keep local changes", "keep")
+			}
+			old, next := ip.Differences()
+			if old != next && next != "" {
+				choice("View differences", "diff")
+			}
+			if ip.Adopt {
+				choice("Adopt existing instructions", "adopt")
+			}
+			if ip.Prepend {
+				choice("Share above personal instructions", "prepend")
+			}
+			if ip.Restore {
+				choice("Restore shared instructions", "restore")
+			}
+			maintenance = maintenance || ip.Remove || ip.Undo
+		}
+	}
+	if canApply && (s.MCP || s.Skills || s.Instructions) {
 		p.choices = append(p.choices, option{"", label, action})
+	}
+	if maintenance {
+		p.choices = append(p.choices, option{"", "Remove or undo shared instructions", "manage/"})
 	}
 	p.begin("pick", "Review changes", "review", "")
 	p.notice = "Copies settings and skills. Runtime behavior is not tested."
+	if len(p.instructionPlans) > 0 {
+		p.notice = "Existing personal instructions will be preserved."
+	}
 }
 
 type autoResult struct {
@@ -380,7 +441,7 @@ func (p *pane) autoSync() tea.Cmd {
 	base, call := p.cfg, p.call
 	return func() tea.Msg {
 		_, e := call("", "", "sharing", "sync", "auto")
-		cfg, err := config.Load()
+		cfg, err := config.LoadAvailable()
 		if e == nil {
 			e = err
 		}

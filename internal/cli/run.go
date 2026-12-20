@@ -35,7 +35,7 @@ func (a *App) cmdRun(args []string) int {
 	})
 	project := fs.String("project", "", "working directory used for profile resolution and Codex")
 	unmanaged := fs.Bool("unmanaged", false, "run Codex directly without the managed app-server")
-	noSharing := fs.Bool("no-sharing", false, "skip automatic MCP and skill sharing for this run only")
+	noSharing := fs.Bool("no-sharing", false, "skip automatic resource sharing for this run only")
 	if err := fs.Parse(before); err != nil {
 		return 2
 	}
@@ -54,7 +54,7 @@ func (a *App) cmdRun(args []string) int {
 		return a.fail(err)
 	}
 	a.reason = "registry"
-	cfg, err := config.Load()
+	cfg, err := config.LoadAvailable()
 	if err != nil {
 		return a.fail(err)
 	}

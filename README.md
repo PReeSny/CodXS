@@ -11,7 +11,7 @@
 
 - Switch workspaces by account and compare usage limits and reset times.
 - Set a default workspace or bind a project to one.
-- Review MCP server and skill changes before sharing them.
+- Review MCP servers, skills and [global Codex instructions](docs/CLI.md#global-instructions) before sharing them.
 
 ## Installation
 

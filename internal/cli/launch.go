@@ -12,7 +12,7 @@ import (
 // Unlike run, a bare open never resolves project bindings. Named shortcuts are
 // pinned to registration IDs so renaming or reusing a name cannot redirect them.
 func (a *App) open(args []string) int {
-	cfg, err := config.Load()
+	cfg, err := config.LoadAvailable()
 	if err != nil {
 		return a.fail(err)
 	}
@@ -64,7 +64,7 @@ func (a *App) preflight(cfg *config.Config, name string, p config.Profile) error
 	// No source means no distribution. syncMCPProfile still sees the policy
 	// and cannot fall back to the legacy catalog. A configured source still
 	// requires the reviewed plan before automatic launch-time distribution.
-	if s == nil || s.Disabled || !s.Auto || !s.MCP && !s.Skills || cfg.SharingSource() == "" {
+	if s == nil || s.Disabled || !s.Auto || !s.MCP && !s.Skills && !s.Instructions || cfg.SharingSource() == "" {
 		return nil
 	}
 	if !s.Approved {
@@ -80,7 +80,7 @@ func (a *App) preflight(cfg *config.Config, name string, p config.Profile) error
 	if d["status"] == "Sync failed" {
 		return tui.LaunchIssue("sharing")
 	}
-	current, e := config.Load()
+	current, e := config.LoadAvailable()
 	if e != nil || current.Profiles[name].ID != p.ID || current.Profiles[name].Preferences != p.Preferences || current.Profiles[name].CodexHome != p.CodexHome || current.Profiles[name].StartDir != p.StartDir || current.DefaultProfile != cfg.DefaultProfile {
 		return tui.LaunchIssue("changed")
 	}

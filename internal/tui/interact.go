@@ -647,7 +647,54 @@ func (p *pane) submit() tea.Cmd {
 		case "source":
 			return p.apply("sharing", "sharing", "source", v)
 		case "review":
-			if v == "preferSource" {
+			if verb, n, ok := strings.Cut(v, "/"); ok {
+				p.first = n
+				switch verb {
+				case "manage":
+					p.choices = nil
+					labels := p.sharingLabels()
+					for _, name := range p.orderedNames() {
+						ip := p.instructionPlans[name]
+						if ip.Remove {
+							p.choices = append(p.choices, option{"", "Remove shared instructions · " + labels[name], "remove/" + name})
+						}
+						if ip.Undo {
+							p.choices = append(p.choices, option{"", "Undo last instruction change · " + labels[name], "rollback/" + name})
+						}
+					}
+					p.begin("pick", "Global Instructions", "review", "")
+					p.notice = "Automatic updates pause for the selected workspace."
+				case "keep":
+					if p.instructionPlans[n].Keep {
+						return p.apply("sharing", "sharing", "sync", p.review, "--keep-instructions", n)
+					}
+					p.sharedMenu()
+					p.notice = "Local changes kept"
+				case "diff":
+					old, next := p.instructionPlans[n].Differences()
+					p.choices = nil
+					for _, part := range []struct{ sign, text string }{{"-", old}, {"+", next}} {
+						if part.text == "" {
+							continue
+						}
+						for _, line := range strings.Split(strings.TrimSuffix(part.text, "\n"), "\n") {
+							p.choices = append(p.choices, option{part.sign, clean(line), ""})
+						}
+					}
+					p.begin("pick", "View differences · "+p.sharingLabels()[n], "review", "")
+					p.notice = "− Current block   + Proposed block"
+				default:
+					label := map[string]string{"adopt": "Adopt existing instructions", "prepend": "Share above personal instructions", "restore": "Restore shared instructions", "remove": "Remove shared instructions", "rollback": "Undo last instruction change"}[verb]
+					p.begin("confirm", label+" · "+p.sharingLabels()[n]+"? Type yes", "instruction-"+verb, "")
+					p.notice = "Only the shared block will change."
+					if verb == "adopt" {
+						p.notice = "Identical text becomes shared. Future updates replace it."
+					}
+					if verb == "prepend" {
+						p.notice = "All existing text stays personal below the shared block."
+					}
+				}
+			} else if v == "preferSource" {
 				p.begin("confirm", "Replace conflicting shared definitions from source? Type yes", "preferSource", "")
 			} else if v == "approve" {
 				p.begin("confirm", "Apply changes · type yes", "approve", "")
@@ -693,6 +740,8 @@ func (p *pane) submit() tea.Cmd {
 		return p.apply("adminChange", "daemon", "stop", p.adminName)
 	case "label":
 		return p.apply(action, "workspace", action, name, value)
+	case "instruction-adopt", "instruction-prepend", "instruction-restore", "instruction-remove", "instruction-rollback":
+		return p.apply("sharing", "sharing", "sync", p.review, "--"+strings.TrimPrefix(action, "instruction-")+"-instructions", p.first)
 	case "preferSource":
 		return p.apply("sharing", "sharing", "sync", p.review, "--prefer-source")
 	case "authorize", "revoke":
@@ -1004,6 +1053,8 @@ func (p *pane) savedValue() string {
 		on = s != nil && !s.Disabled
 	case "mcp":
 		on = s != nil && s.MCP
+	case "instructions":
+		on = s != nil && s.Instructions
 	case "skills":
 		on = s != nil && s.Skills
 	case "auto":

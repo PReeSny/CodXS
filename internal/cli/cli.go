@@ -128,7 +128,7 @@ Launch and execution
   open [NAME] [-- ARGS...]      Exact workspace or default, ignoring bindings
   open --id ID [ARGS...]         Open by registration ID
   run [--unmanaged] [--no-sharing] --id ID -- [ARGS...]
-  --no-sharing                 Skip automatic MCP and skill sharing for this run only
+  --no-sharing                 Skip automatic resource sharing for this run only
   list | doctor | effective --id ID | limits --id ID
   settings expand never|last|remember|always
   settings [KEY VALUE]          Interface and launch preferences
@@ -145,9 +145,12 @@ Usage and limits
 Shared resources
   sharing enabled on|off        Pause or resume sharing setup
   sharing source NAME|--clear | sharing recipient NAME on|off
-  sharing mcp|skills|auto on|off | sharing status
+  sharing mcp|skills|instructions|auto on|off | sharing status
   sharing preview | sharing sync REVIEW
-  Configure MCPs and skills in Codex. Sync distributes configuration only.
+  sharing sync REVIEW --adopt-instructions|--prepend-instructions NAME
+  sharing sync REVIEW --keep-instructions|--restore-instructions NAME
+  sharing sync REVIEW --remove-instructions|--rollback-instructions NAME
+  Configure shared resources in Codex. Review changes before syncing.
 
 Advanced and maintenance
   --json capabilities           Automation v1 and aliases

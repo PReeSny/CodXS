@@ -794,10 +794,11 @@ func (p *pane) renderFooter(i inks, text string) string {
 
 var fieldHelp = map[string]string{
 	"share/enabled":      "Distribute settings from one workspace. Turning off also resets auto sync.",
-	"share/source":       "Choose the workspace where you manage MCPs and skills in Codex.",
+	"share/source":       "Choose the workspace where you manage shared resources.",
 	"share/recipients":   "Choose which imported workspaces may receive settings.",
 	"share/mcp":          "Share compatible MCP settings without logins or credentials.",
 	"share/skills":       "Share compatible skill packages. Keep local changes.",
+	"share/instructions": "Share global Codex instructions across workspaces.",
 	"share/auto":         "Request automatic sync after you review and approve the changes.",
 	"share/preview":      "Review the changes first. Nothing is applied until you confirm.",
 	"option/email":       "Choose full, masked or hidden email addresses across CodXS.",

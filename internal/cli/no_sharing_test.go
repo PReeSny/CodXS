@@ -123,10 +123,12 @@ func TestRunNoSharing(t *testing.T) {
 	skill := filepath.Join(src, "skills", "demo", "SKILL.md")
 	put(skill, "---\nname: demo\ndescription: Demo\n---\ninitial")
 	run("sharing", "source", "normal")
-	for _, key := range []string{"mcp", "skills", "auto"} {
+	put(filepath.Join(src, "AGENTS.md"), "Initial guidance")
+	for _, key := range []string{"mcp", "skills", "instructions", "auto"} {
 		run("sharing", key, "on")
 	}
 	run("sharing", "sync", run("sharing", "preview")["review"].(string))
+	put(filepath.Join(src, "AGENTS.md"), "Updated guidance")
 	put(skill, "---\nname: demo\ndescription: Demo\n---\nupdated")
 	before = digest()
 	if launch(target, true, "ok") != 0 || digest() != before {
@@ -139,5 +141,14 @@ func TestRunNoSharing(t *testing.T) {
 	b, e = os.ReadFile(filepath.Join(dst, "skills", "demo", "SKILL.md"))
 	if e != nil || !strings.Contains(string(b), "updated") {
 		t.Fatal("normal skill sync suppressed", e)
+	}
+	if b, e = os.ReadFile(filepath.Join(dst, "AGENTS.md")); e != nil || !strings.Contains(string(b), "Updated guidance") {
+		t.Fatal("normal instruction sync suppressed")
+	}
+	if err := os.Rename(src, src+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	if launch(target, false, "ok") != 0 {
+		t.Fatal("offline sharing source blocked launch")
 	}
 }

@@ -129,6 +129,12 @@ func directory(path string) error {
 
 // Serialize publication and reconciliation across independent registries.
 func Locked(root string, fn func(*Catalog) error) error {
+	return LockedSharing(root, true, fn)
+}
+
+// Keep one lock for the whole review. Instructions alone do not need
+// to parse, migrate or repair an unrelated MCP and skill catalog.
+func LockedSharing(root string, useCatalog bool, fn func(*Catalog) error) error {
 	if err := directory(root); err != nil {
 		return ErrStorage
 	}
@@ -140,6 +146,9 @@ func Locked(root string, fn func(*Catalog) error) error {
 		return ErrStorage
 	}
 	defer lock.Unlock()
+	if !useCatalog {
+		return fn(&Catalog{Version: 1, Servers: map[string]any{}, Skills: map[string]Bundle{}})
+	}
 	c, err := Load(root)
 	if err != nil {
 		return err
