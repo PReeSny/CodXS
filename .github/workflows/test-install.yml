@@ -1,0 +1,94 @@
+name: Test public Windows installer
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  install:
+    name: CodXS RC.2 on ${{ matrix.shell }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - name: Test installation, repeat installation and removal
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $PSVersionTable.PSVersion.ToString()
+          $prefix = Join-Path $env:RUNNER_TEMP 'codxs-npm'
+          $env:CODEX_HOME = Join-Path $env:RUNNER_TEMP 'empty-codex-home'
+          $bin = Join-Path $HOME '.local\bin'
+          $exe = Join-Path $bin 'codxs.exe'
+          $admin = Join-Path $bin 'codxs-admin.ps1'
+          $pin = Join-Path $HOME '.local\share\codxs\native.txt'
+          if ((Get-Command codxs -ErrorAction SilentlyContinue) -or
+              (Test-Path $exe) -or (Test-Path $admin) -or (Test-Path $pin)) {
+              throw 'Expected a clean runner without CodXS.'
+          }
+
+          # Use an isolated npm prefix. Keep the npm layout for native discovery.
+          npm.cmd install --global --prefix "$prefix" --ignore-scripts --no-audit --no-fund '@openai/codex@latest'
+          if ($LASTEXITCODE -ne 0) { throw 'Codex CLI installation failed.' }
+          $paths = $env:Path -split ';' | Where-Object {
+              $_ -and !(Test-Path -LiteralPath (Join-Path $_ 'codex.exe'))
+          }
+          $env:Path = "$prefix;" + ($paths -join ';')
+          & "$prefix\codex.cmd" --version
+          if ($LASTEXITCODE -ne 0) { throw 'Codex CLI version check failed.' }
+
+          # Pin the public bootstrap before evaluating its exact text.
+          $expected = '575dea394e1a575cf1a7bdec4dd572f9bfcaacd7c5ab93ba26a3b4a98d2b7650'
+          $binaryHash = '2349d257d433d3fadc6a558b20316c14a445dcb78d7b777c378631ebe45c156c'
+          $setupHash = 'fa1feacc254ee355fa0e700a83058f5d8b79a7670ba96172e5cb39405f4b4af4'
+          $url = 'https://preesny.github.io/CodXS/install.ps1'
+          $body = Invoke-RestMethod -Uri $url -UseBasicParsing -TimeoutSec 90
+          if ($body -isnot [string]) { throw 'Expected PowerShell source text.' }
+          $stream = [IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($body))
+          try { $digest = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+          finally { $stream.Dispose() }
+          if ($digest -ne $expected) { throw "Unexpected bootstrap SHA256 $digest" }
+
+          foreach ($attempt in 1, 2) {
+              Write-Host "Installation attempt $attempt"
+              $body | Invoke-Expression
+              if (!(Test-Path $admin)) { throw 'Missing administration script.' }
+              if ((Get-Command codxs -CommandType Application).Source -ne $exe) {
+                  throw 'Unexpected codxs command.'
+              }
+              if ((Get-FileHash -LiteralPath $exe).Hash -ne $binaryHash) {
+                  throw 'Unexpected CodXS executable.'
+              }
+              $native = [IO.File]::ReadAllText($pin).Trim()
+              if (!$native.StartsWith("$prefix\", [StringComparison]::OrdinalIgnoreCase) -or
+                  !(Test-Path -LiteralPath $native -PathType Leaf)) {
+                  throw 'CodXS did not discover the isolated Codex CLI.'
+              }
+              $output = codxs --json capabilities
+              if ($LASTEXITCODE -ne 0) { throw 'CodXS capabilities failed.' }
+              $result = ($output -join [Environment]::NewLine) | ConvertFrom-Json
+              if ($result.ok -ne $true) { throw 'Invalid capabilities response.' }
+              $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+              $copies = @(($userPath -split ';') | Where-Object { $_ -eq $bin })
+              if ($copies.Count -ne 1) { throw 'Missing or duplicate user PATH entry.' }
+              Write-Host 'PASS - binary, native discovery, CLI and user PATH'
+          }
+
+          $setup = Join-Path $env:RUNNER_TEMP 'codxs-release-install.ps1'
+          $release = 'https://github.com/PReeSny/CodXS/releases/download/v0.8.0-rc.2'
+          Invoke-WebRequest -Uri "$release/install.ps1" -UseBasicParsing -OutFile $setup -TimeoutSec 90
+          if ((Get-FileHash -LiteralPath $setup).Hash -ne $setupHash) {
+              throw 'Unexpected release installer.'
+          }
+          & $setup -Uninstall
+          if ((Test-Path $exe) -or (Test-Path $admin)) { throw 'Incomplete uninstall.' }
+          & "$prefix\codex.cmd" --version
+          if ($LASTEXITCODE -ne 0) { throw 'Codex CLI failed after uninstall.' }
+          Write-Host 'PASS - CodXS removed and Codex CLI still works'
