@@ -2,12 +2,12 @@
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
 
-    $version = '0.8.0-rc.2'
+    $version = '0.8.0-rc.3'
     $file = "codxs-$version-windows-amd64.zip"
     $url = "https://github.com/PReeSny/CodXS/releases/download/v$version/$file"
 
-    $archiveHash = 'b8f2f9e7274a9209a8c80551c2e2deb7eb0c832f13ad63c6dcc2be3f5c134aa5'
-    $installerHash = 'fa1feacc254ee355fa0e700a83058f5d8b79a7670ba96172e5cb39405f4b4af4'
+    $archiveHash = '3d94b815743cc7a7216b4f12a0c5e3775c71df9da8d467c87aab4330b7005ff1'
+    $installerHash = '20de46db63b81ec36d0ebfa328ac180faf544f5d7891660cb97c0c9c0f971a2c'
 
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or
         [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
