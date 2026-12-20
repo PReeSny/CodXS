@@ -266,9 +266,14 @@ func (p *pane) accountTable(i inks) (string, []string) {
 	}
 	if len(items) == 0 {
 		if p.welcome() {
-			head = i.paint(i.bold, "   No accounts yet", p.w)
-			for j, o := range onboarding {
-				rows[j] = i.control(o.label, p.w, j == p.welcomeChoice)
+			title, opts := p.welcomeMenu()
+			head = i.paint(i.bold, "   "+title, p.w)
+			for j := range rows {
+				idx := j + p.welcomeTop()
+				if idx >= len(opts) {
+					break
+				}
+				rows[j] = i.control(opts[idx].label, p.w, idx == p.welcomeChoice)
 			}
 			return head, rows
 		}

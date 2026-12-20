@@ -6,48 +6,47 @@
 
 [Static screenshot](docs/media/accounts.png) · Recorded with fictional accounts and simulated limits.
 
+## Features
+
+- Switch workspaces by account and compare usage limits and reset times.
+- Set a default workspace or bind a project to one.
+- Review MCP server and skill changes before sharing them.
+
 ## Installation
 
-**PowerShell** · Install Codex CLI first. Verify `codxs-0.8.0-rc.1-windows-amd64.zip` against a trusted `SHA256SUMS` file, extract it and run this command from the extracted folder.
+CodXS 0.8.0-rc.2 requires Windows x64 and a separate installation of Codex CLI. Verify `codxs-0.8.0-rc.2-windows-amd64.zip` against a trusted copy of `SHA256SUMS` and extract the entire archive.
+
+**PowerShell** · From the extracted folder, run the installer in Windows PowerShell 5.1 or PowerShell 7.
 
 ```powershell
 .\install.ps1
+codxs
 ```
 
-The installer adds `codxs` to your user PATH. If it cannot find Codex, pass `-Native` with the full path to `codex.exe`.
+**Portable ZIP** · Run `.\codxs.exe` in the extracted folder. Portable copies share data for the current Windows user.
 
-| Method | Availability for 0.8.0-rc.1 |
-| --- | --- |
-| Portable ZIP | Run `.\codxs.exe` from the extracted folder. [Connect Codex CLI](docs/MIGRATION.md#portable) before launching a workspace. |
-| Scoop | No published manifest for this candidate. |
-| WinGet | No published catalog entry for this candidate. |
+CodXS automatically looks for a trusted `codex.exe`. If it cannot verify your installation, [select the executable manually](docs/MIGRATION.md#codex-cli). See [updates, recovery and removal](docs/MIGRATION.md) for maintenance.
 
-Use a local package for this candidate. See the [release notes](CHANGELOG.md) and [update, rollback and uninstall instructions](docs/MIGRATION.md).
+**Scoop and WinGet** · Local manifests are included for validation. Neither catalog is a published installation channel for this candidate.
 
-## Features
+## Quick start
 
-- Group workspaces by account and compare remaining limits and reset times.
-- Save a default workspace or bind a project directory to a specific one.
-- Review changes before sharing MCP server settings and skills across workspaces.
+Choose **Import existing account** to review the detected Codex home. Confirm the folder and choose whether to make it your default workspace. You can also sign in separately or skip setup and return with **a**.
 
-## Usage
-
-Run `codxs` and choose **Sign in to Codex** or **Import existing account**. Import keeps the original directory in use.
-
-In **Accounts**, select a group and press **Enter** to move into it. Choose a workspace and press **f** to make it the default (★). Press **Enter** to launch it. **Last used** marks the most recent successful launch.
+Import references the original folder. Conversations, sessions, settings, MCPs and skills stay in place. An existing login can be reused while valid. The original `codex` command runs independently, but both tools use the same account state in an imported folder. Signing out affects both.
 
 ## Keybindings
 
 | Key | Action |
 | --- | --- |
-| ↑ / ↓ | Move the selection |
-| Enter / Space | Enter a group, open a workspace or confirm |
-| Esc | Go back or cancel |
-| Tab / Shift+Tab | Switch between Accounts and Settings |
-| `a` / `e` / `x` | Add, edit or remove a registration |
-| `f` / `w` | Set the default or open a new window |
-| `?` | Search Commands |
-| `r` / `q` | Refresh or quit |
+| ↑ / ↓ | Move |
+| Enter / Space | Select, launch or confirm |
+| Esc / Tab | Go back or switch sections |
+| a / e / x | Add, edit or remove a registration |
+| f / w | Set the default or open a new window |
+| ? / r / q | Commands, refresh or quit |
+
+New windows can use the Windows console host. Experimental tabs require Windows Terminal or WezTerm.
 
 ## CLI
 
@@ -55,16 +54,9 @@ In **Accounts**, select a group and press **Enter** to move into it. Choose a wo
 codxs workspace list
 codxs open
 codxs doctor
-codxs --json capabilities
 ```
 
-`codxs open` uses the default workspace. `codxs run` prefers an explicit selection, then the closest project binding, then the default. The native `codex` command stays independent. See the [CLI and JSON v1 reference](docs/CLI.md).
-
-## Requirements
-
-- Windows amd64 and the native Codex CLI.
-- Windows PowerShell 5.1 or PowerShell 7 for setup.
-- Windows Terminal or WezTerm for experimental tab and window support.
+`codxs open` uses the default workspace. `codxs run` prefers an explicit selection, then the closest project binding, then the default. See the [CLI and JSON reference](docs/CLI.md).
 
 ## License and credits
 

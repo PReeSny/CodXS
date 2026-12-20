@@ -295,7 +295,8 @@ func (p *pane) move(d int) {
 		return
 	}
 	if p.welcome() {
-		p.welcomeChoice = max(0, min(1, p.welcomeChoice+d))
+		_, opts := p.welcomeMenu()
+		p.welcomeChoice = max(0, min(len(opts)-1, p.welcomeChoice+d))
 		return
 	}
 	items := p.list()
@@ -376,7 +377,8 @@ func (p *pane) key(k tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 	if p.welcome() && key == "enter" {
-		return p.do(onboarding[p.welcomeChoice].value)
+		_, opts := p.welcomeMenu()
+		return p.do(opts[p.welcomeChoice].value)
 	}
 	if p.section == 3 {
 		p.notice = ""
@@ -444,9 +446,9 @@ func (p *pane) key(k tea.KeyMsg) tea.Cmd {
 	case "down", "j":
 		p.move(1)
 	case "home", "g":
-		p.move(-len(p.list()))
+		p.move(-max(3, len(p.list())))
 	case "end", "G":
-		p.move(len(p.list()))
+		p.move(max(3, len(p.list())))
 	case "pgdown":
 		if p.section == 0 {
 			p.move(max(1, p.height()/3))
@@ -565,9 +567,14 @@ func (p *pane) submit() tea.Cmd {
 		if v == "" {
 			return nil
 		}
+		if action == "confirmImport" {
+			return p.confirmChoice(v)
+		}
 		p.rememberForm()
 		p.mode = ""
 		switch action {
+		case "nativeMenu", "chooseHome":
+			return p.do(v)
 		case "selectValue":
 			if v == p.currentValue() {
 				p.cancelForm()
@@ -699,7 +706,10 @@ func (p *pane) submit() tea.Cmd {
 	case "rename":
 		return p.apply(action, action, name, value)
 	case "home":
-		return p.apply("import", "import", "--home", value, p.first)
+		p.mode = "input"
+		return p.reviewHome(value, "")
+	case "nativePath":
+		return p.repair(value)
 	case "remove":
 		return p.apply("remove", "remove", name)
 	case "stop":
@@ -832,10 +842,39 @@ func (p *pane) do(a string) tea.Cmd {
 		p.begin("input", "Rename CLI name · "+n, "rename", n)
 	case "remove":
 		confirm("Remove " + p.workspaceLabel(n) + " from CodXS and keep files?")
+	case "skip":
+		if err := config.Update(func(c *config.Config) error { c.SkipSetup = true; return nil }); err != nil {
+			p.notice = "Could not save preference"
+			return nil
+		}
+		p.cfg.SkipSetup = true
+		p.setup = setupState{}
+		p.welcomeChoice = 0
+		return nil
+	case "detect":
+		return p.repair("")
+	case "selectNative":
+		p.begin("input", "Trusted codex.exe · full path", "nativePath", "")
+		p.notice = "Only select a trusted file. CodXS will run it with --version."
+	case "found", "rediscover":
+		return p.chooseHome(a == "rediscover")
+	case "home0", "home1":
+		i := 0
+		if a == "home1" {
+			i = 1
+		}
+		if i < len(p.setup.homes) {
+			h := p.setup.homes[i]
+			return p.reviewHome(h.path, h.id)
+		}
 	case "addMenu":
-		p.choices = onboarding
+		p.choices = append(slices.Clone(onboarding), option{"", "Detect existing setup", "rediscover"})
 		p.begin("pick", "Add account", "addMenu", "")
 	case "add":
+		if p.call != nil && !nativeReady() {
+			p.nativeMenu()
+			return nil
+		}
 		return p.apply("add", "add", "account-"+strings.ToLower(rand.Text()[:10]))
 	case "import":
 		p.first = "account-" + strings.ToLower(rand.Text()[:10])
@@ -975,6 +1014,9 @@ func (p *pane) savedValue() string {
 func (p *pane) changeSetting(n string) tea.Cmd {
 	p.settingKey = n
 	switch n {
+	case "native":
+		p.nativeMenu()
+		return nil
 	case "email":
 		p.selectValue(n, settingNames[n])
 		return nil

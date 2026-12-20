@@ -30,6 +30,9 @@ type CredentialStores struct {
 
 func Find() (*Runner, error) {
 	if override := strings.TrimSpace(os.Getenv("CODXS_CODEX_BIN")); override != "" {
+		if override == unavailable {
+			return nil, Missing
+		}
 		if override == PortableUnconfigured {
 			return nil, Unconfigured
 		}

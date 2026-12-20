@@ -3,6 +3,7 @@ package tui
 import (
 	"github.com/PReeSny/codxs/internal/config"
 	tea "github.com/charmbracelet/bubbletea"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -114,6 +115,11 @@ func TestModelOverridesRemainOutsideLauncher(t *testing.T) {
 	}
 }
 func TestAddUsesGeneratedRegistration(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODXS_CODEX_BIN", exe)
 	p := synthetic(t)
 	p.call = func(n, id string, args ...string) (any, error) {
 		if id != "" || len(args) != 2 || args[0] != "add" || !strings.HasPrefix(args[1], "account-") || config.ValidateProfileName(args[1]) != nil {
@@ -143,13 +149,9 @@ func TestWelcomeAndImportRetry(t *testing.T) {
 			t.Fatal(p.action)
 		}
 		press(p, "missing folder")
-		p.call = func(_, id string, args ...string) (any, error) {
-			if id != "" || args[0] != "import" || args[2] != "missing folder" {
-				t.Fatal(args)
-			}
-			return nil, LaunchIssue("directory")
+		if p.submit() != nil {
+			t.Fatal("invalid home submitted")
 		}
-		p.Update(p.submit()())
 		if string(p.edit) != "missing folder" || p.mode != "input" {
 			t.Fatal("lost import")
 		}

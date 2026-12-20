@@ -111,3 +111,35 @@ func TestCodXSContract(t *testing.T) {
 		t.Fatal("bad registry")
 	}
 }
+
+func TestInteractiveImportDefault(t *testing.T) {
+	root := setupCodXS(t)
+	a := New("test")
+	for _, n := range []string{"first", "second", "third"} {
+		h := filepath.Join(root, n)
+		if err := os.Mkdir(h, 0700); err != nil {
+			t.Fatal(err)
+		}
+		id, err := config.DirectoryID(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, e := a.operation("", "", "confirm-import", h, n, "wrong", "default"); e == nil {
+			t.Fatal("changed directory")
+		}
+		mode := "default"
+		if n == "first" {
+			mode = "keep"
+		}
+		if _, e := a.operation("", "", "confirm-import", h, n, id, mode); e != nil {
+			t.Fatal(e)
+		}
+		c, e := config.Load()
+		if e != nil || !c.Profiles[n].External || c.Profiles[n].CodexHome != h {
+			t.Fatal(n, e)
+		}
+		if n == "first" && c.DefaultProfile != "" || n != "first" && c.DefaultProfile != "second" {
+			t.Fatal(c.DefaultProfile)
+		}
+	}
+}

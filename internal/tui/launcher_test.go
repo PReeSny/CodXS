@@ -72,7 +72,7 @@ func TestLauncherFocusAndReturn(t *testing.T) {
 		t.Fatal("accounts return")
 	}
 	p.do("addMenu")
-	if p.action != "addMenu" || len(p.choices) != 2 || p.choices[1].value != "import" {
+	if p.action != "addMenu" || len(p.choices) != 3 || p.choices[2].value != "rediscover" || p.choices[1].value != "import" {
 		t.Fatal("add account")
 	}
 }

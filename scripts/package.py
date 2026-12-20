@@ -32,7 +32,7 @@ def require(condition, message):
 
 def package_manifests(root, version, archive, digest):
     package = 'PReeSny.CodXS'
-    homepage = 'https://github.com/PReeSny/codxs'
+    homepage = 'https://github.com/PReeSny/CodXS'
     url = f'{homepage}/releases/download/v{version}/{archive}'
     common = f'PackageIdentifier: {package}\nPackageVersion: {version}\n'
     parts = {
@@ -44,7 +44,7 @@ PackageUrl: {homepage}
 License: MIT
 LicenseUrl: {homepage}/blob/v{version}/LICENSE
 ShortDescription: Independent, open-source multi-account workspace manager for Codex.
-InstallationNotes: Run the verified release script install.ps1 -WinGet to configure Codex CLI before launching.
+InstallationNotes: Open CodXS to detect Codex CLI. Use Settings > Advanced to select a trusted executable.
 """),
         'installer': ('.installer', f"""InstallerType: zip
 NestedInstallerType: portable

@@ -1,5 +1,7 @@
 """Exercise the release ZIP without touching user PATH, installed commands or profiles."""
 import json
+import sqlite3
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -87,6 +89,66 @@ function Set-CodXSUserPath([string]$Value) { $env:Path=$Value }
     assert not (portable_data/'native.txt').exists() and not (root/'trap').exists()
     run(direct, 'open', '--id', row['id'], error='-Portable')
     run(pwsh, '-NoProfile', '-File', portable/'install.ps1', '-Portable', '-Native', native)
+    # Move the trusted bytes, leave an untrusted candidate first and recover
+    # through the exact resolver embedded in the portable executable.
+    pin = portable_data/'native.txt'
+    good = root/'Codé do João'/'codex.exe'
+    good.parent.mkdir()
+    native.rename(good)
+    native.write_bytes(b'bad')
+    old_path = env['PATH']
+    env['PATH'] += ';'+str(good.parent)
+    profiles(direct, 'list')
+    assert pin.read_text(encoding='utf8') == str(good), pin.read_bytes()
+    env['PATH'] = old_path
+    previous = good
+    for layout in ('npm/node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin',
+                   'npm/node_modules/@openai/codex/vendor/x86_64-pc-windows-msvc/codex',
+                   'Microsoft/WinGet/Packages/OpenAI.Codex_Test/bin'):
+        candidate = local/layout/'codex.exe'
+        candidate.parent.mkdir(parents=True)
+        previous.rename(candidate)
+        env['PATH'] = old_path+';'+str(local/'npm')
+        run(pwsh, '-NoProfile', '-File', portable/'install.ps1', '-Portable')
+        assert pin.read_text(encoding='utf8') == str(candidate)
+        previous = candidate
+    link = root/'linked'/'codex.exe'
+    link.parent.mkdir()
+    link.symlink_to(previous)
+    run(pwsh, '-NoProfile', '-File', portable/'install.ps1', '-Portable','-Native',link)
+    assert pin.read_text(encoding='utf8') == str(previous)
+    run(pwsh, '-NoProfile', '-File', portable/'install.ps1', '-Portable','-Native',native,error='Incompatible executable')
+    assert pin.read_text(encoding='utf8') == str(previous)
+    link.unlink()
+    previous.replace(native)
+    env['PATH'] = old_path
+    print('PASS stale pin, Unicode, PATH order, npm layouts, WinGet, link and manual failure',flush=True)
+
+    external = root/'Existing Codex'
+    external.mkdir()
+    for file in ('auth.json','config.toml','session_index.jsonl','history.jsonl','sessions/demo.jsonl','skills/local/SKILL.md'):
+        dest=external/file
+        dest.parent.mkdir(exist_ok=True)
+        dest.write_bytes(b'{}' if file.endswith(('json','jsonl')) else b'[mcp_servers.demo]\ncommand="fixture"')
+    db = sqlite3.connect(external/'state_5.sqlite')
+    assert db.execute('pragma journal_mode=wal').fetchone()[0]=='wal'
+    db.execute('create table sessions (id text, cwd text)')
+    db.execute('insert into sessions values (?,?)',('fixture',str(root)))
+    db.commit()
+    def contents():
+        return {f:hashlib.sha256(f.read_bytes()).digest() for f in external.rglob('*') if f.is_file()}
+    before = contents()
+    assert external/'state_5.sqlite-wal' in before and external/'state_5.sqlite-shm' in before
+    ref = profiles(direct,'import','--home',external,'existing')
+    assert ref['external'] and Path(ref['home'])==external
+    denied=subprocess.run([direct,'logout','existing'],env=env,cwd=root,input=b'no\n',capture_output=True,timeout=25)
+    assert denied.returncode and b'original Codex' in denied.stderr and b'logout canceled' in denied.stderr
+    profiles(direct,'rollback','existing',ref['id'])
+    assert before==contents()
+    assert db.execute('pragma integrity_check').fetchone()==('ok',)
+    assert db.execute('select * from sessions').fetchone()==('fixture',str(root))
+    db.close()
+    print('PASS shared logout canceled, SQLite WAL, SHM, history, skills, MCP and session integrity',flush=True)
     moved = root/'Moved ZIP with spaces'
     portable.rename(moved)
     direct = moved/'codxs.exe'
@@ -147,6 +209,8 @@ function Set-CodXSUserPath([string]$Value) { $env:Path=$Value }
     setup()
     verify(app, state)
     setup('-Uninstall')
+    assert native.read_bytes()==original
+    assert subprocess.check_output([native,'--version'],env=env,cwd=root).strip()==b'codex-cli 0.0.1'
     print('PASS offline ZIP install, replacement, removal, reinstall and data retention', flush=True)
 
     setup('-WinGet')

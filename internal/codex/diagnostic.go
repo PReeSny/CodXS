@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 )
 
-// This is not a filesystem path. An unpacked ZIP must never search PATH.
+// This is not a filesystem path. Discovery found no trusted executable.
 const PortableUnconfigured = "<portable-unconfigured>"
 
 type Problem string

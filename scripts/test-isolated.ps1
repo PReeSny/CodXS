@@ -57,6 +57,11 @@ switch($Job){
  & $go test "./internal/$pkg" -run '^$' -fuzz "^Fuzz${name}$" -fuzztime 10s
  }
  }
+ 'frames' {
+ $env:CODXS_TEST_FRAMES="$Lab/frames"
+ $null=[IO.Directory]::CreateDirectory($env:CODXS_TEST_FRAMES)
+ & $go test ./internal/tui -count=1 -run '^TestSetupDiscovery$'
+ }
  'suite' {& $go test -p 2 -count=1 -cover ./...}
  'vet' {& $go vet ./...}
  'admin' {& $pwsh -NoProfile -File "$repo\scripts\test-codxs-admin.ps1" -Binary "$Lab\bin\codxs-dev.exe"}
@@ -65,6 +70,6 @@ switch($Job){
  'build' {& $go build -trimpath -o "$Lab\bin\codxs-dev.exe" ./cmd/codxs}
  'package' {& $py -B scripts/package.py "$Lab\bin\codxs-dev.exe" "$Lab\release"}
  'release' {& $py -B scripts/test-release.py "$Lab\release"}
- 'scoop' {& $pwsh -NoProfile -File "$repo\scripts\test-scoop.ps1" -Dist "$Lab\release" -Version 0.8.0-rc.1}
+ 'scoop' {& $pwsh -NoProfile -File "$repo\scripts\test-scoop.ps1" -Dist "$Lab\release" -Version 0.8.0-rc.2}
  default {throw 'Unknown test'}
 }

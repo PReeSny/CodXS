@@ -1,7 +1,7 @@
 #requires -Version 7.2
 [CmdletBinding()]
 param(
-    [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_][a-zA-Z0-9_.-]*$')][string]$Repository='PReeSny/codxs',
+    [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_][a-zA-Z0-9_.-]*$')][string]$Repository='PReeSny/CodXS',
     [Parameter(Mandatory)][ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9a-zA-Z][0-9a-zA-Z.-]*)?$')][string]$Version,
     [string]$Dist=(Join-Path $PSScriptRoot '../dist')
 )

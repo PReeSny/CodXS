@@ -27,7 +27,7 @@ go build -o $native "$root/main.go"
 if($LASTEXITCODE){throw 'fixture'}
 $original=(Get-FileHash $native).Hash
 function Invoke-AdminCheck($Action,[int]$Expected=0) {
-    $r=& pwsh -NoProfile -NonInteractive -File $admin $Action -Root $root -Native $native -Binary $Binary -Sha256 $hash | ConvertFrom-Json
+    $r=& pwsh -NoProfile -NonInteractive -File $admin $Action -Root $root -Native $native -NativeDigest $original -Binary $Binary -Sha256 $hash | ConvertFrom-Json
     if($LASTEXITCODE -ne $Expected -or $r.code -ne $Expected -or $r.version -ne 1){throw "$Action $($r.error)"}
 }
 function Get-CodXSResult {

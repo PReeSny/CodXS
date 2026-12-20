@@ -92,6 +92,7 @@ type AccountOpening struct {
 }
 
 type Config struct {
+	SkipSetup     bool            `json:"skip_setup,omitempty"`
 	Expanded      map[string]bool `json:"expanded,omitempty"`
 	LastWorkspace string          `json:"last_workspace,omitempty"`
 	LastStarted   int64           `json:"last_started,omitempty"`

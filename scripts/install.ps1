@@ -26,31 +26,77 @@ $admin=Join-Path $bin 'codxs-admin.ps1'
 $data=Join-Path $Root 'share/codxs'
 $runner=Join-Path $data 'native.txt'
 
-function Find-CodXSNative([string]$Path) {
-    if(!$Path){
-        $cmd=Get-Command codex.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        if($cmd){$Path=$cmd.Source}
-    }
-    if(!$Path){
-        # npm installs a .cmd launcher. Pin the platform executable instead.
-        $npm=Get-Command codex.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        if($npm){
-            $module=Join-Path (Split-Path $npm.Source) 'node_modules/@openai/codex'
-            foreach($prefix in "$module/node_modules/@openai/codex-win32-x64",$module){
-                foreach($leaf in 'bin','codex'){
-                    $candidate="$prefix/vendor/x86_64-pc-windows-msvc/$leaf/codex.exe"
-                    if([IO.File]::Exists($candidate)){return Find-CodXSNative $candidate}
-                }
+# BEGIN NATIVE RESOLVER
+# Also embedded in the Windows launcher. Never execute a PATH shim or npm script.
+function Get-CodXSCandidates {
+    $dirs=@($env:PATH -split ';' | ForEach-Object {$_.Trim().Trim('"')} | Where-Object {$_ -match '^[a-z]:[\\/]'})
+    foreach($dir in $dirs){"$dir\codex.exe"}
+    foreach($dir in $dirs + @("$env:APPDATA\npm")){
+        $module="$dir\node_modules\@openai\codex"
+        foreach($prefix in "$module\node_modules\@openai\codex-win32-x64",$module,"$dir\node_modules\@openai\codex-win32-x64"){
+            foreach($leaf in 'bin','codex'){
+                "$prefix\vendor\x86_64-pc-windows-msvc\$leaf\codex.exe"
             }
         }
     }
-    if(!$Path){throw 'Codex CLI not found. Install it separately or specify -Native with the path to codex.exe.'}
+    foreach($base in "$env:LOCALAPPDATA\Microsoft\WinGet","$env:ProgramFiles\WinGet"){
+        "$base\Links\codex.exe"
+        foreach($pkg in Get-ChildItem -LiteralPath "$base\Packages" -Directory -Filter 'OpenAI.Codex_*' -ErrorAction SilentlyContinue){
+            "$($pkg.FullName)\codex.exe"
+            "$($pkg.FullName)\bin\codex.exe"
+        }
+    }
+}
+
+function Find-CodXSNative([string]$Path,[string]$Pin){
+    if($Path){return Test-CodXSNative $Path '' $true}
+    $known=''
+    if([IO.File]::Exists("$Pin.sha256")){$known=[IO.File]::ReadAllText("$Pin.sha256").Trim()}
+    $saved=''
+    if([IO.File]::Exists($Pin)){$saved=[IO.File]::ReadAllText($Pin).Trim()}
+    if($saved){
+        try {return Test-CodXSNative $saved $known $false} catch {}
+    }
+    $seen=@{}
+    foreach($candidate in Get-CodXSCandidates){
+        if(!$candidate -or $candidate -eq $saved -or $seen[$candidate] -or ![IO.File]::Exists($candidate)){continue}
+        $seen[$candidate]=$true
+        try {return Test-CodXSNative $candidate $known $false} catch {continue}
+    }
+    throw 'Codex CLI not found or publisher unverified. Select a trusted codex.exe with -Native.'
+}
+
+function Test-CodXSNative([string]$Path,[string]$Known,[bool]$Manual){
     if($Path -notmatch '^[a-zA-Z]:[\\/]' -or [IO.Path]::GetFileName($Path) -ne 'codex.exe'){
         throw 'Invalid Codex CLI path. Use -Native with the full local path to codex.exe.'
     }
     if(![IO.File]::Exists($Path)){throw 'Codex CLI missing. Install it separately or supply its new path with -Native.'}
-    $file=Get-Item -LiteralPath $Path
-    if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Invalid Codex CLI path. Select the actual codex.exe, not a link.'}
+    if(!('CodXSPath' -as [type])){
+        Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class CodXSPath {
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
+    public static extern uint GetFinalPathNameByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle h, System.Text.StringBuilder b, uint length, uint flags);
+}
+"@
+    }
+    $stream=[IO.File]::Open([IO.Path]::GetFullPath($Path),'Open','Read','Read')
+    try {
+    $buf=[Text.StringBuilder]::new(32768)
+    $n=[CodXSPath]::GetFinalPathNameByHandle($stream.SafeFileHandle,$buf,32768,0)
+    if(!$n -or $n -ge 32768 -or $buf.ToString() -notmatch '^\\\\\?\\[a-z]:\\'){throw 'Invalid Codex CLI path.'}
+    $resolved=$buf.ToString().Substring(4)
+    if([IO.Path]::GetFileName($resolved) -ne 'codex.exe' -or [IO.DriveInfo]::new($resolved.Substring(0,3)).DriveType -eq 'Network'){throw 'Invalid Codex CLI path.'}
+    $file=Get-Item -LiteralPath $resolved
+    if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Invalid Codex CLI path.'}
+    $hash=(Get-FileHash -InputStream $stream -Algorithm SHA256).Hash
+    if(!$Manual -and $Known -ne $hash){
+        $sig=Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $resolved
+        if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -notmatch '^OpenAI(,? (LLC|Inc\.?|L\.L\.C\.|OpCo,? LLC))?$'){
+            throw 'Unverified publisher'
+        }
+    }
     $reader=[IO.BinaryReader]::new([IO.File]::OpenRead($file.FullName))
     try {
         if($reader.ReadUInt16() -ne 0x5a4d){throw 'format'}
@@ -89,7 +135,10 @@ function Find-CodXSNative([string]$Path) {
         $probe.Dispose()
         try {[IO.Directory]::Delete($tmp,$false)} catch [IO.IOException] {}
     }
-    return $file.FullName
+    if((Get-FileHash -LiteralPath $resolved).Hash -ne $hash){throw 'Codex CLI changed during verification.'}
+    $script:VerifiedDigest=$hash
+    return $resolved
+    } finally {$stream.Dispose()}
 }
 
 function Save-CodXSPin([string]$Pin,[string]$Value){
@@ -106,11 +155,17 @@ function Save-CodXSPin([string]$Pin,[string]$Value){
     } finally {[IO.File]::Delete($stage)}
 }
 
+function Set-CodXSNative([string]$Pin,[string]$Value){
+    Save-CodXSPin $Pin $Value
+    Save-CodXSPin "$Pin.sha256" $script:VerifiedDigest
+}
+# END NATIVE RESOLVER
+
 function Repair-CodXSNative {
     $guard=[IO.File]::Open("$data/.admin.lock",'OpenOrCreate','ReadWrite','None')
     try {
         if([IO.Directory]::Exists("$data/.admin-pending") -or ![IO.File]::Exists($exe)){throw 'Installation changed. Retry recovery.'}
-        Save-CodXSPin $runner $Native
+        Set-CodXSNative $runner $Native
     } finally {$guard.Dispose()}
     Write-Host 'Codex CLI path verified.'
 }
@@ -149,7 +204,7 @@ function Get-CodXSRelease {
     $api="https://api.github.com/repos/$Repository/releases"
     if($Version){
         $tag='v'+($Version -creplace '^v','')
-        if($tag -cnotmatch $tagPattern){throw 'Invalid version. Use a version such as 0.8.0-rc.1.'}
+        if($tag -cnotmatch $tagPattern){throw 'Invalid version. Use a version such as 0.8.0-rc.2.'}
     }
     $best=$null
     $page=1
@@ -214,7 +269,9 @@ function Save-CodXSRelease([string]$Folder) {
 }
 
 function Invoke-CodXSAdmin([string]$Script,[string]$Action,[string]$Binary,[string]$Hash) {
-    $response=& $Script $Action -Root $Root -Binary $Binary -Sha256 $Hash -Native $Native | ConvertFrom-Json
+    $verified=@{}
+    if($Action -in 'install','update'){$verified.NativeDigest=$script:VerifiedDigest}
+    $response=& $Script $Action -Root $Root -Binary $Binary -Sha256 $Hash -Native $Native @verified | ConvertFrom-Json
     if($LASTEXITCODE -or !$response.ok -or $response.version -ne 1){
         switch($response.error){
             'no_previous_binary' {throw 'No previous CodXS version is available.'}
@@ -229,8 +286,8 @@ function Invoke-CodXSAdmin([string]$Script,[string]$Action,[string]$Binary,[stri
 $wingetHome=Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet'
 $scoopHome=if($env:SCOOP){$env:SCOOP}else{Join-Path $HOME 'scoop'}
 if($Portable){
-    if(!$Native){throw 'Use -Portable -Native with a trusted absolute path to codex.exe.'}
-    Save-CodXSPin (Join-Path (Join-Path $env:LOCALAPPDATA 'codxs\Portable') 'native.txt') (Find-CodXSNative $Native)
+    $pin=Join-Path $env:LOCALAPPDATA 'codxs\Portable\native.txt'
+    Set-CodXSNative $pin (Find-CodXSNative $Native $pin)
     Write-Host 'Portable Codex CLI path verified. Run .\codxs.exe from the extracted ZIP.'
     return
 }
@@ -245,11 +302,7 @@ if($WinGet){
     }
     $userData=Join-Path $env:LOCALAPPDATA 'codxs\WinGet'
     $pin=Join-Path $userData 'native.txt'
-    if(!$Native -and [IO.File]::Exists($pin)){
-        $Native=[IO.File]::ReadAllText($pin).Trim()
-        if(!$Native){throw 'Invalid saved path. Specify -Native with the full path to codex.exe.'}
-    }
-    Save-CodXSPin $pin (Find-CodXSNative $Native)
+    Set-CodXSNative $pin (Find-CodXSNative $Native $pin)
     Write-Host 'Codex CLI path verified. Manage CodXS with WinGet.'
     return
 }
@@ -264,20 +317,16 @@ if($ScoopPersist){
         throw 'Uninstall the PowerShell copy of CodXS before installing with Scoop.'
     }
     $saved=Join-Path "$ScoopPersist/share/codxs" 'native.txt'
-    if(!$Native -and [IO.File]::Exists($saved)){
-        $Native=[IO.File]::ReadAllText($saved).Trim()
-        if(!$Native){throw 'Invalid saved path. Specify -Native with the full path to codex.exe.'}
-    }
-    $Native=Find-CodXSNative $Native
+    $Native=Find-CodXSNative $Native $saved
     if(![IO.File]::Exists($saved) -and [IO.Directory]::Exists("$ScoopPersist/share")){
         throw 'Incomplete Scoop data. Check the persisted native.txt before retrying.'
     } elseif(![IO.File]::Exists($saved)){
         $null=[IO.Directory]::CreateDirectory("$PSScriptRoot/share/codxs")
-        [IO.File]::WriteAllText("$PSScriptRoot/share/codxs/native.txt",$Native)
+        Set-CodXSNative "$PSScriptRoot/share/codxs/native.txt" $Native
     }
     $null=[IO.Directory]::CreateDirectory("$PSScriptRoot/bin")
     [IO.File]::Move("$PSScriptRoot/codxs.exe","$PSScriptRoot/bin/codxs.exe")
-    if([IO.File]::Exists($saved)){Save-CodXSPin $saved $Native}
+    if([IO.File]::Exists($saved)){Set-CodXSNative $saved $Native}
     return
 }
 
@@ -307,17 +356,13 @@ if(!$recovering -and ($installed -ne [IO.File]::Exists($admin) -or ($installed -
 }
 if($Update -and !$installed -and !$recovering){throw 'No PowerShell installation found. Run without -Update first.'}
 $explicitNative=[bool]$Native
-if(!$Native -and [IO.File]::Exists($runner)){
-    $Native=[IO.File]::ReadAllText($runner).Trim()
-    if(!$Native){throw 'Invalid saved path. Specify -Native with the full path to codex.exe.'}
-}
-$Native=Find-CodXSNative $Native
+$Native=Find-CodXSNative $Native $runner
 if($installed -and !$recovering -and $explicitNative -and !$Update -and !$Version -and !$Prerelease -and !$Repository){
     Repair-CodXSNative
     return
 }
 if(!$Repository -and ($Version -or $Prerelease -or ![IO.File]::Exists("$PSScriptRoot/codxs.exe"))){
-    $Repository='PReeSny/codxs'
+    $Repository='PReeSny/CodXS'
 }
 $temp=$null
 $changedPath=$false
@@ -350,7 +395,7 @@ try {
     }
     if(!$recovering -and $installed -and (Get-FileHash -LiteralPath $exe).Hash -eq $hash -and
        (Get-FileHash -LiteralPath $admin).Hash -eq (Get-FileHash -LiteralPath $script).Hash){
-        if($explicitNative){Repair-CodXSNative}
+        Repair-CodXSNative
         Write-Host 'CodXS is already installed.'
     } else {
         $action=if($installed){'update'}else{'install'}

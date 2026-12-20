@@ -2,6 +2,8 @@
 
 Use `codxs`. The native `codex` command is independent of the CodXS registry. In Accounts, **f** saves the focused workspace as the default (★). For `codxs run`, an explicit name or ID takes priority over the closest project binding, which takes priority over the saved default. See [integration and rollback](MIGRATION.md) for the exact preamble of ID-based runs.
 
+The Accounts launcher uses the current working directory for both Enter and **w**. Windows can open a new console when a terminal client is unavailable. Tabs require Windows Terminal or WezTerm. A named CLI launch can honor a configured start directory. External `logout NAME` asks for confirmation because the original Codex login is shared.
+
 Run `codxs help` for interactive commands. Text commands include `ui`, `ui --monitor`, `dashboard`, `run [--project PATH] [--unmanaged] [--no-sharing] [NAME] -- [ARGS]`, `open [NAME] -- [ARGS]`, `login NAME`, `logout NAME`, `shell NAME` and project `session` operations. Run `codxs session` for syntax. `codxs open --id ID` pins a registration. Dashboard access and project session mirroring are opt-in. The monitor uses left/right or 1–6 for views and up/down for rows.
 
 ## Selection by registration ID

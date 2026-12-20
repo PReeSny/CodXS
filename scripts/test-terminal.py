@@ -16,7 +16,7 @@ Path = pathlib.Path
 scripts = Path(__file__).resolve().parent
 admin = (scripts / 'codxs-admin.ps1').read_bytes()
 setup = (scripts / 'install.ps1').read_text(encoding='utf8')
-version = '0.8.0-rc.1'
+version = '0.8.0-rc.2'
 stable = '0.7.0'
 
 
@@ -119,6 +119,8 @@ function Set-CodXSUserPath([string]$Value) { [IO.File]::WriteAllText($env:MOCK_U
     invoke(fail='Codex CLI not found')
     subprocess.run([shutil.which('go'), 'build', '-o', native,
                     Path(__file__).resolve().parent/'testdata/native.go'], check=True)
+    # Approve only this synthetic binary in the private installer copy.
+    source = source.replace("$known=''", "$known='"+sha(native.read_bytes())+"'")
     entry.write_text(source.replace('[Runtime.InteropServices.RuntimeInformation]::OSArchitecture', "'Arm64'"))
     invoke(fail='Windows x64')
     entry.write_text(source)
@@ -170,6 +172,7 @@ function Set-CodXSUserPath([string]$Value) { [IO.File]::WriteAllText($env:MOCK_U
     first = root/'first'
     with zipfile.ZipFile(archive) as z:
         z.extractall(first)
+    env['CODXS_SCOOP_NATIVE'] = str(native)
     execute(hook, first, persist, home, fail='PowerShell copy')
     invoke('-Uninstall', mode=None)
     assert not target.exists() and marker.read_bytes() == b'local'

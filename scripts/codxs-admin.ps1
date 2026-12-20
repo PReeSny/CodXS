@@ -3,7 +3,7 @@
 param(
     [ValidateSet('install','status','update','rollback','uninstall')]
     [string]$Action='status',
-    [string]$Binary, [string]$Sha256, [string]$Native,
+    [string]$Binary, [string]$Sha256, [string]$Native, [string]$NativeDigest,
     [string]$Root=(Join-Path $HOME '.local'),
     [switch]$DryRun
 )
@@ -21,7 +21,7 @@ function Get-CodXSDigest([string]$Path) {
 }
 
 $pending=Join-Path $data '.admin-pending'
-$targets=@($exe,$admin,$previous,"$previous.sha256",$runner)
+$targets=@($exe,$admin,$previous,"$previous.sha256",$runner,"$runner.sha256")
 $lock=$null
 
 function Enter-CodXSLock {
@@ -56,7 +56,7 @@ function Set-CodXSFile([string]$Source,[string]$Target,[string]$Expected) {
 # Only private snapshots with these fixed file names are disposable.
 function Clear-CodXSSnapshot([string]$Folder) {
     try {
-        foreach($name in @('manifest','checksum','native') + @(0..($targets.Count-1))){
+        foreach($name in @('manifest','checksum','native','digest') + @(0..($targets.Count-1))){
             [IO.File]::Delete((Join-Path $Folder "$name"))
         }
         [IO.Directory]::Delete($Folder)
@@ -90,11 +90,11 @@ function Complete-CodXSSnapshot {
 
 function Restore-CodXSSnapshot {
     $hashes=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText("$pending/manifest"))
-    if($hashes -isnot [array] -or $hashes.Count -ne $targets.Count){throw 'invalid_snapshot'}
-    for($i=0;$i -lt $targets.Count;$i++){
+    if($hashes -isnot [array] -or $hashes.Count -notin 5,$targets.Count){throw 'invalid_snapshot'}
+    for($i=0;$i -lt $hashes.Count;$i++){
         if($hashes[$i] -isnot [string] -or $hashes[$i] -ne (Get-CodXSDigest "$pending/$i")){throw 'invalid_snapshot'}
     }
-    for($i=0;$i -lt $targets.Count;$i++){
+    for($i=0;$i -lt $hashes.Count;$i++){
         if((Get-CodXSDigest $targets[$i]) -eq $hashes[$i]){continue}
         if($hashes[$i]){Set-CodXSFile "$pending/$i" $targets[$i] $hashes[$i]}
         else{[IO.File]::Delete($targets[$i])}
@@ -108,6 +108,11 @@ function Install-CodXSBinary([string]$Source,[string]$Expected) {
     Start-CodXSSnapshot
     try {
         if($Action -eq 'install' -or ($Action -eq 'update' -and $Native)){
+            if($NativeDigest){
+                if($NativeDigest -ne (Get-CodXSDigest $nativeFile.FullName)){throw 'native_changed'}
+                [IO.File]::WriteAllText("$pending/digest",$NativeDigest)
+                Set-CodXSFile "$pending/digest" "$runner.sha256" (Get-CodXSDigest "$pending/digest")
+            }
             [IO.File]::WriteAllText("$pending/native",$nativeFile.FullName)
             Set-CodXSFile "$pending/native" $runner (Get-CodXSDigest "$pending/native")
         }

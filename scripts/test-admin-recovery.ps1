@@ -12,7 +12,7 @@ $native="$root/codex.exe"
 foreach($file in 'a','b','c','d','codex.exe'){[IO.File]::WriteAllText("$root/$file",$file)}
 function Invoke-FixtureAdmin($Script,$Action,$File,$Expected=0) {
     $hash=(Get-FileHash "$root/$File").Hash
-    $null=& pwsh -NoProfile -NonInteractive -File $Script $Action -Root $root -Native $native -Binary "$root/$File" -Sha256 $hash
+    $null=& pwsh -NoProfile -NonInteractive -File $Script $Action -Root $root -Native $native -NativeDigest (Get-FileHash $native).Hash -Binary "$root/$File" -Sha256 $hash
     if($LASTEXITCODE -ne $Expected){throw "$Action expected $Expected received $LASTEXITCODE"}
 }
 function Assert-Pair($Current,$Previous) {

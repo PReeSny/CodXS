@@ -570,11 +570,25 @@ func (a *App) cmdLogout(args []string) int {
 	if !ok {
 		return a.fail(fmt.Errorf("profile %q does not exist", args[0]))
 	}
+	if p.External {
+		fmt.Fprint(a.Err, "This also signs out the original Codex installation. Type yes to continue: ")
+		var reply string
+		if _, err = fmt.Fscanln(os.Stdin, &reply); err != nil || reply != "yes" {
+			return a.fail(errors.New("logout canceled"))
+		}
+	}
 	runner, err := codex.Find()
 	if err != nil {
 		return a.fail(err)
 	}
-	return a.runAndCode(runner, p.CodexHome, "", []string{"logout"})
+	code := 1
+	if err = config.WithProfile(args[0], p, func() error {
+		code = a.runAndCode(runner, p.CodexHome, "", []string{"logout"})
+		return nil
+	}); err != nil {
+		return a.fail(err)
+	}
+	return code
 }
 
 func (a *App) cmdStatus(args []string) int {

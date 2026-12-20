@@ -321,7 +321,7 @@ func (p *pane) wrapInfo(items []option) []option {
 
 // A document can contain actions, but its text never receives focus.
 func (p *pane) document() bool {
-	return p.mode == "pick" && (p.action == "adminInfo" || p.action == "review" || p.action == "recipient" || p.action == "recipientInfo")
+	return p.mode == "pick" && (p.action == "confirmImport" || p.action == "adminInfo" || p.action == "review" || p.action == "recipient" || p.action == "recipientInfo")
 }
 
 func (p *pane) clampDocument() {
@@ -641,7 +641,8 @@ func (p *pane) mouse(m tea.MouseMsg) tea.Cmd {
 	}
 	if p.section == 0 {
 		if p.welcome() {
-			idx := j
+			_, onboarding := p.welcomeMenu()
+			idx := j + p.welcomeTop()
 			if idx >= 0 && idx < len(onboarding) && m.X < 3+lipgloss.Width(onboarding[idx].label) {
 				p.welcomeChoice = idx
 				return p.do(onboarding[idx].value)

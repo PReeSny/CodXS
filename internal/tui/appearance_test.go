@@ -276,7 +276,7 @@ func TestSettingsColumnsAndContext(t *testing.T) {
 			}
 		}
 	}
-	if !slices.Equal(settingGroups["Advanced"], []string{"diagnostics", "reset"}) || !slices.Equal(settingGroups["Privacy"], []string{"email"}) || !slices.Equal(settingGroups["Behavior"], []string{"default"}) {
+	if !slices.Equal(settingGroups["Advanced"], []string{"native", "diagnostics", "reset"}) || !slices.Equal(settingGroups["Privacy"], []string{"email"}) || !slices.Equal(settingGroups["Behavior"], []string{"default"}) {
 		t.Fatal(settingGroups)
 	}
 	p.selectName("Behavior")

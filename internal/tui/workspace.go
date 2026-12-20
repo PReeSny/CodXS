@@ -28,11 +28,11 @@ var preferences = []string{"Shared Resources", "Privacy", "Behavior", "Advanced"
 var settingGroups = map[string][]string{
 	"Privacy":  {"email"},
 	"Behavior": {"default"},
-	"Advanced": {"diagnostics", "reset"},
+	"Advanced": {"native", "diagnostics", "reset"},
 }
 var settingNames = map[string]string{
 	"default": "Default workspace", "diagnostics": "Diagnostics", "email": "Show email",
-	"reset": "Reset interface",
+	"reset": "Reset interface", "native": "Codex CLI",
 }
 
 func (p *pane) settingLabel(key string) line {
@@ -95,6 +95,7 @@ type pane struct {
 	formTop       int
 	reloading     bool
 	welcomeChoice int
+	setup         setupState
 	parents       []formState
 	managerParent *formState
 	adminName     string
@@ -194,6 +195,12 @@ func newPane(ctx context.Context, filter string, call operation, launch func(str
 	for _, name := range p.names() {
 		pr := cfg.Profiles[name]
 		p.reports[pr.ID] = cached(pr)
+	}
+	if call != nil && len(cfg.Profiles) == 0 && !cfg.SkipSetup {
+		p.setup.missing = codex.Pin != "" && !nativeReady()
+		if !p.setup.missing {
+			p.setup.homes = discoverHomes(cfg)
+		}
 	}
 	p.activityStamp = stamp
 	if len(cfg.Profiles) > 0 {
@@ -551,6 +558,26 @@ func (p *pane) apply(action string, args ...string) tea.Cmd {
 }
 func (p *pane) finish(m result) tea.Cmd {
 	p.working = ""
+	if m.action == "loginUnavailable" && m.err == nil {
+		p.cfg = m.cfg
+		p.setup.missing = true
+		p.welcomeChoice = 0
+		p.notice = "Could not start Codex · check the executable"
+		return nil
+	}
+	if m.action == "repair" {
+		if m.err != nil {
+			p.notice = "No trusted Codex CLI found · select a valid codex.exe"
+			return nil
+		}
+		p.setup.missing = false
+		p.welcomeChoice = 0
+		if len(p.cfg.Profiles) == 0 {
+			p.setup.homes = discoverHomes(p.cfg)
+		}
+		p.notice = "Codex CLI verified"
+		return nil
+	}
 	if m.action == "admin" || m.action == "adminChange" {
 		return p.finishAdmin(m)
 	}
@@ -794,7 +821,7 @@ func (p *pane) finish(m result) tea.Cmd {
 			p.filter = selected
 			p.selectName(selected)
 		}
-		return p.signIn(selected)
+		return p.login(selected, true)
 	}
 	if m.action == "login" {
 		p.notice = "Login finished · verifying identity"
@@ -834,18 +861,45 @@ func (launchCmd) SetStdout(io.Writer) {}
 func (launchCmd) SetStderr(io.Writer) {}
 
 // Resume the same registration after native login. An interrupted login never deletes a home.
-func (p *pane) signIn(name string) tea.Cmd {
+func (p *pane) signIn(name string) tea.Cmd { return p.login(name, false) }
+func (p *pane) login(name string, fresh bool) tea.Cmd {
 	pr, ok := p.cfg.Profiles[name]
 	if !ok || pr.ID == "" {
 		p.notice = "Workspace missing · refresh"
 		return nil
 	}
 	p.working = "login"
+	started := false
 	return tea.Exec(launchCmd{func() error {
 		runner, err := codex.Find()
 		if err != nil {
 			return err
 		}
+		runner.Observe = func(int) func(bool) { started = true; return func(bool) {} }
 		return config.WithProfile(name, pr, func() error { return runner.Run(pr.CodexHome, "", []string{"login"}) })
-	}}, func(err error) tea.Msg { return result{action: "login", name: name, err: err} })
+	}}, func(err error) tea.Msg {
+		if fresh && err != nil && !started {
+			// Undo only our new registration. A concurrent edit takes precedence.
+			if e := config.Update(func(c *config.Config) error {
+				current := c.Profiles[name]
+				if current.ID != pr.ID || current.Identity != pr.Identity || current.External {
+					return errors.New("registration changed")
+				}
+				for _, n := range c.Bindings {
+					if n == name {
+						return errors.New("registration bound")
+					}
+				}
+				delete(c.Profiles, name)
+				if c.DefaultProfile == name {
+					c.DefaultProfile = ""
+				}
+				return nil
+			}); e == nil {
+				cfg, e := config.Load()
+				return result{action: "loginUnavailable", cfg: cfg, err: e}
+			}
+		}
+		return result{action: "login", name: name, err: err}
+	})
 }

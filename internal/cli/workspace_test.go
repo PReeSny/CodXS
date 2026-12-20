@@ -65,6 +65,13 @@ func TestWorkspaceLaunch(t *testing.T) {
 	if err := a.launch("chosen", profile["id"].(string), config.Preferences{Model: "fixture"}, true); err != nil {
 		t.Fatal(err)
 	}
+	if a.open([]string{"--id", profile["id"].(string)}) != 0 {
+		t.Fatal("new window lost current working directory")
+	}
+	t.Setenv("CODXS_TEST_CWD", dir)
+	if a.open([]string{"chosen"}) != 0 {
+		t.Fatal("named launch lost configured start directory")
+	}
 	invokeCodXS(t, 0, "yolo", "chosen", "on", "--confirm")
 	if a.launch("chosen", profile["id"].(string), config.Preferences{Model: "fixture"}, true) == nil {
 		t.Fatal("permission change ignored")

@@ -247,6 +247,32 @@ func (a *App) perform(op string, args []string) int {
 			}
 			return a.cmdDefault(args)
 		}
+	case "confirm-import":
+		if !a.internalView || len(args) != 4 {
+			return 2
+		}
+		err := a.transaction(false, func(c *config.Config) error {
+			name := args[1]
+			p, changed, err := config.Reference(c, name, args[0])
+			if err != nil {
+				return err
+			}
+			if !changed || p.Identity != args[2] {
+				return errors.New("directory changed")
+			}
+			if err = inactive(name); err != nil {
+				return err
+			}
+			if args[3] == "default" && c.DefaultProfile == "" {
+				c.DefaultProfile = name
+			}
+			a.result = view(name, p)
+			return nil
+		})
+		if err != nil {
+			return 1
+		}
+		return 0
 	case "import", "rollback":
 		if (op == "import" && (len(args) != 3 || args[0] != "--home")) || (op == "rollback" && len(args) != 2) {
 			return 2

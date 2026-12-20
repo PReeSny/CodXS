@@ -3,7 +3,7 @@
 Choose one installation method per Windows user. Close active sessions and make a private backup of the data directory before changing versions. Compare the ZIP hash with its entry in a trusted copy of `SHA256SUMS` before extraction.
 
 ```powershell
-Get-FileHash .\codxs-0.8.0-rc.1-windows-amd64.zip -Algorithm SHA256
+Get-FileHash .\codxs-0.8.0-rc.2-windows-amd64.zip -Algorithm SHA256
 ```
 
 ## PowerShell
@@ -19,16 +19,30 @@ Run the installer from a verified extracted package. It adds `$HOME\.local\bin` 
 
 Uninstall keeps the shared bin directory and its PATH entry. Other commands may depend on them.
 
-If status reports `recovery_required`, keep the pending snapshot and retry the interrupted operation from the verified package. If Codex moved, run `.\install.ps1 -Native 'C:\Tools\Codex\codex.exe'` with the actual trusted path. The installer runs `--version` to check compatibility. Verify the publisher separately.
+If status reports `recovery_required`, keep the pending snapshot and retry the interrupted operation from the verified package.
+
+## Codex CLI
+
+Discovery checks the saved path, absolute PATH entries, known npm package layouts and local WinGet package folders. Automatic candidates must have a valid recognized OpenAI Authenticode signature or match the SHA-256 of a previously verified executable. The launcher checks the saved file before reuse. Paths from older releases without a digest may require renewed approval. A compatible CLI can be unsigned.
+
+To approve a file, verify its origin first. Choose **Settings → Advanced → Codex CLI → Select executable** or use one of the following commands from the extracted package. An explicit path takes priority and authorizes a version probe. Invalid explicit paths fail without selecting a different file.
+
+```powershell
+.\install.ps1 -Native 'C:\Tools\Codex\codex.exe'
+.\install.ps1 -Portable -Native 'C:\Tools\Codex\codex.exe'
+```
+
+Use **Detect again** to retry automatic resolution. The portable launcher uses Windows PowerShell for discovery and repair. The local Scoop hook accepts `CODXS_SCOOP_NATIVE` for an explicit path. The WinGet layout uses `.\install.ps1 -WinGet` for repair. These manifests are for local validation only.
+
+## Existing accounts
+
+With an empty registry, CodXS looks for local setup files in `CODEX_HOME` and `%USERPROFILE%\.codex`. Detection does not verify a login. Select a folder and confirm import before CodXS checks the account. File-based ChatGPT credentials support local identification. With keyring or automatic storage, identity and limits may be unavailable even if native login works.
+
+**Skip for now** dismisses automatic account discovery. Use **a → Detect existing setup** to check again or **a → Import existing account** to enter a folder manually. Removing a registration keeps its files. Shared resources require explicit approval for an external destination. Use **Sign in with another account** for a separate home.
 
 ## Portable
 
-Keep the extracted files together. Replace the example path with the absolute path to your trusted native Codex executable.
-
-```powershell
-.\install.ps1 -Portable -Native 'C:\Tools\Codex\codex.exe'
-.\codxs.exe
-```
+Keep the extracted files together and run `.\codxs.exe`. To preconfigure discovery, run `.\install.ps1 -Portable`.
 
 Portable copies share `%LOCALAPPDATA%\CodXS\Portable` for the current Windows user. They do not import installed profiles automatically. Keep the previous verified ZIP for rollback. Extract each version into a separate folder. Removing a program folder leaves the data intact.
 

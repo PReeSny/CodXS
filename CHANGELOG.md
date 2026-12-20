@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0-rc.2
+
+- Discover trusted Codex executables across installation methods and repair moved paths from Settings.
+- Review existing Codex homes before importing. Optionally set a default workspace or skip setup.
+- Keep imported data in place and confirm logout from a shared account.
+- Clarify Windows console fallback, experimental tabs and local package validation.
+
 ## 0.8.0-rc.1
 
 CodXS is a Windows amd64 release candidate derived from [CodexM](https://github.com/iamcc30/codexm) under the [MIT license](LICENSE).

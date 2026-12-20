@@ -62,21 +62,8 @@ func installed(args []string) []string {
 			os.Exit(1)
 		}
 	}
-	path, err := os.ReadFile(filepath.Join(root, "native.txt"))
-	native := strings.TrimSpace(string(path))
-	if portable && os.IsNotExist(err) {
-		native = codex.PortableUnconfigured
-	} else if err != nil || !filepath.IsAbs(native) || !strings.EqualFold(filepath.Base(native), "codex.exe") {
-		option := ""
-		if winget {
-			option = "-WinGet "
-		} else if portable {
-			option = "-Portable "
-		}
-		fmt.Fprintf(os.Stderr, "Missing or invalid Codex CLI path. Run install.ps1 %s-Native with the full path to codex.exe.\n", option)
-		os.Exit(1)
-	}
-	for k, v := range map[string]string{"CODXS_HOME": filepath.Join(root, "registry"), "CODXS_PROFILES_HOME": filepath.Join(root, "profiles"), "CODXS_CATALOG_HOME": filepath.Join(root, "catalog"), "CODXS_CODEX_BIN": native} {
+	codex.Configure(filepath.Join(root, "native.txt"), portable)
+	for k, v := range map[string]string{"CODXS_HOME": filepath.Join(root, "registry"), "CODXS_PROFILES_HOME": filepath.Join(root, "profiles"), "CODXS_CATALOG_HOME": filepath.Join(root, "catalog")} {
 		if os.Setenv(k, v) != nil {
 			os.Exit(1)
 		}
