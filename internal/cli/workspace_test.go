@@ -5,11 +5,44 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/PReeSny/codxs/internal/config"
 )
+
+// Windows can give t.TempDir an 8.3 prefix while CodXS resolves the long
+// name. Require absolute paths to the same existing directory in either form.
+func sameTestDir(got, want string) bool {
+	if !filepath.IsAbs(got) || !filepath.IsAbs(want) {
+		return false
+	}
+	a, err := os.Stat(got)
+	if err != nil || !a.IsDir() {
+		return false
+	}
+	b, err := os.Stat(want)
+	return err == nil && b.IsDir() && os.SameFile(a, b)
+}
+
+func TestSameTestDir(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "João Studio")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil || !sameTestDir(resolved, dir) {
+		t.Fatalf("resolved directory %q differs from %q: %v", resolved, dir, err)
+	}
+	file := filepath.Join(dir, "marker")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(root, "missing")
+	if sameTestDir(root, dir) || sameTestDir(file, file) || sameTestDir(missing, missing) || sameTestDir(".", ".") {
+		t.Fatal("accepted distinct directories, a file, a missing path or a relative path")
+	}
+}
 
 // Reuse the test executable as an isolated direct Codex stand-in.
 func TestMain(m *testing.M) {
@@ -19,10 +52,11 @@ func TestMain(m *testing.M) {
 	}
 	if home := os.Getenv("CODXS_TEST_LAUNCH_HOME"); home != "" {
 		cwd, _ := os.Getwd()
-		if expected := os.Getenv("CODXS_TEST_CWD"); expected != "" && !strings.EqualFold(cwd, expected) {
+		if expected := os.Getenv("CODXS_TEST_CWD"); expected != "" && !sameTestDir(cwd, expected) {
 			os.Exit(4)
 		}
-		if os.Getenv("CODEX_HOME") != home || os.Getenv("CODXS_ACTIVE_HOME") != home || !slices.Equal(os.Args[1:], []string{"--model", "fixture", "--no-daemon"}) {
+		got := os.Getenv("CODEX_HOME")
+		if !sameTestDir(got, home) || os.Getenv("CODXS_ACTIVE_HOME") != got || !slices.Equal(os.Args[1:], []string{"--model", "fixture", "--no-daemon"}) {
 			os.Exit(3)
 		}
 		os.Exit(0)

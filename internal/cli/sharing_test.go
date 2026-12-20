@@ -48,8 +48,8 @@ func TestSourceReviewAndIsolation(t *testing.T) {
 	run("workspace", "group", "target", "Studio")
 	run("workspace", "start-dir", "target", root)
 	run("workspace", "default", "target")
-	if d := run("workspace", "select", "target"); d["id"] != target["id"] || d["default"] != true || !strings.EqualFold(d["start_dir"].(string), root) {
-		t.Fatal(d)
+	if d := run("workspace", "select", "target"); d["id"] != target["id"] || d["default"] != true || !sameTestDir(d["start_dir"].(string), root) {
+		t.Fatalf("unexpected selection %v, want start directory %q", d, root)
 	}
 	invokeCodXS(t, 1, "workspace", "select", "missing")
 	invokeCodXS(t, 1, "sharing", "preview")

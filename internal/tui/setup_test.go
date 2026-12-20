@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PReeSny/codxs/internal/config"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -25,11 +26,24 @@ func TestSetupDiscovery(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
+	// Discovery resolves aliases, including the runner's short TEMP prefix.
+	wantCustom, err := filepath.EvalSymlinks(custom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStandard, err := filepath.EvalSymlinks(standard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	customID, err := config.DirectoryID(custom)
+	if err != nil {
+		t.Fatal(err)
+	}
 	calls := 0
 	open := func() *pane {
 		p, e := newPane(context.Background(), "", func(_, _ string, args ...string) (any, error) {
 			calls++
-			if args[0] != "confirm-import" || args[1] != custom || args[4] != "keep" {
+			if args[0] != "confirm-import" || args[1] != wantCustom || args[3] != customID || args[4] != "keep" {
 				t.Fatal(args)
 			}
 			return nil, nil
@@ -86,8 +100,8 @@ func TestSetupDiscovery(t *testing.T) {
 		t.Fatal(e)
 	}
 	p = open()
-	if len(p.setup.homes) != 2 || p.setup.homes[0].path != custom {
-		t.Fatal(p.setup.homes)
+	if len(p.setup.homes) != 2 || p.setup.homes[0].path != wantCustom || p.setup.homes[1].path != wantStandard || p.setup.homes[0].id == p.setup.homes[1].id {
+		t.Fatalf("homes=%v, want %q then %q", p.setup.homes, wantCustom, wantStandard)
 	}
 	p.mouse(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: 4, Y: contentTop})
 	if p.action != "chooseHome" {

@@ -54,8 +54,8 @@ func TestAdoptByReference(t *testing.T) {
 	invokeCodXS(t, 1, "add", "--home", home, "alpha")
 	data := invokeCodXS(t, 0, "import", "--home", home, "alpha")
 	id := data["id"].(string)
-	if id == "" || data["home"] != home {
-		t.Fatal("unexpected mapping")
+	if id == "" || !sameTestDir(data["home"].(string), home) {
+		t.Fatalf("unexpected mapping: id=%q home=%q expected directory=%q", id, data["home"], home)
 	}
 	if got := invokeCodXS(t, 0, "import", "--home", home, "alpha"); got["changed"] != false || got["id"] != id {
 		t.Fatal("not idempotent")
@@ -135,8 +135,11 @@ func TestInteractiveImportDefault(t *testing.T) {
 			t.Fatal(e)
 		}
 		c, e := config.Load()
-		if e != nil || !c.Profiles[n].External || c.Profiles[n].CodexHome != h {
-			t.Fatal(n, e)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if pr := c.Profiles[n]; !pr.External || pr.Identity != id || !sameTestDir(pr.CodexHome, h) {
+			t.Fatalf("%s: external=%t home=%q expected directory=%q identity=%q want=%q", n, pr.External, pr.CodexHome, h, pr.Identity, id)
 		}
 		if n == "first" && c.DefaultProfile != "" || n != "first" && c.DefaultProfile != "second" {
 			t.Fatal(c.DefaultProfile)
