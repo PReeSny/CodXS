@@ -160,6 +160,24 @@ func TestAppearanceGeometry(t *testing.T) {
 		}
 	}
 }
+func TestFreshResourceDefaults(t *testing.T) {
+	p := synthetic(t)
+	c, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.cfg = c
+	if len(p.resourceOptions()) != 8 {
+		t.Fatal("missing sharing controls")
+	}
+	for _, key := range []string{"enabled", "mcp", "skills", "instructions", "auto"} {
+		p.settingKey = key
+		if p.savedValue() != "on" {
+			t.Fatal(key)
+		}
+	}
+}
+
 func TestSharedSettingArrows(t *testing.T) {
 	p := synthetic(t)
 	p.switchTo(3)

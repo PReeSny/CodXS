@@ -143,7 +143,22 @@ func (a *App) sharing(args []string) int {
 		if auto && (!s.Auto || !s.Approved && !s.ManagedAuto || c.Profiles[source].External || c.Profiles[source].Identity == "") {
 			return sharedmcp.ErrConflict
 		}
-		e = sharedmcp.LockedSharing(root, s.MCP || s.Skills, func(cat *sharedmcp.Catalog) error {
+		// A damaged catalog must never be replaced with an empty one. An
+		// independent instruction update can still use the same lock.
+		useCatalog := s.MCP || s.Skills
+		e = sharedmcp.LockedSharing(root, useCatalog && !auto, func(cat *sharedmcp.Catalog) error {
+			catalogFailed := false
+			if auto && useCatalog {
+				loaded, err := sharedmcp.Load(root)
+				if err != nil {
+					if !s.Instructions || s.ReviewInstructions {
+						return err
+					}
+					catalogFailed = true
+				} else {
+					*cat = loaded
+				}
+			}
 			before, _ := json.Marshal(cat)
 			var privateRoot string
 			var instructions sharedmcp.InstructionSource
@@ -163,7 +178,7 @@ func (a *App) sharing(args []string) int {
 			}
 			proofs := map[string]string{}
 			copies := map[string]sharedmcp.InstructionPlan{}
-			plan, e := cat.PlanSource(c.Profiles[source].CodexHome, s.MCP, s.Skills, s.Published, auto)
+			plan, e := cat.PlanSource(c.Profiles[source].CodexHome, s.MCP && !catalogFailed, s.Skills && !catalogFailed, s.Published, auto)
 			if e != nil {
 				return e
 			}
@@ -207,7 +222,7 @@ func (a *App) sharing(args []string) int {
 					continue
 				}
 				d := object{"name": n, "id": pr.ID}
-				if s.MCP || s.Skills {
+				if useCatalog && !catalogFailed {
 					d, _ = project(target(pr), pr, n, kind, false)
 				}
 				if inspect && (!auto || instructions.State != "Unavailable" || s.InstructionHistory) {
@@ -391,7 +406,7 @@ func (a *App) sharing(args []string) int {
 			if len(pending) > 0 {
 				s.Status = "Pending conflicts"
 			}
-			if len(unavailable) > 0 {
+			if catalogFailed || len(unavailable) > 0 {
 				s.Status = "Sync failed"
 			} else if !auto || changed || len(ready) > 0 {
 				s.Last = time.Now().UTC().Format(time.RFC3339)

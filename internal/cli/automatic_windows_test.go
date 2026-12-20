@@ -39,7 +39,11 @@ func TestAutomaticManagedResources(t *testing.T) {
 			t.Fatal(k)
 		}
 	}
-	run("import", "--home", t.TempDir(), "external")
+	external := t.TempDir()
+	run("import", "--home", external, "external")
+	if status()["source"] != "" {
+		t.Fatal("external selected")
+	}
 	src := add("zulu")
 	id := status()["source_id"]
 	if status()["source"] != "zulu" || id == "" {
@@ -84,7 +88,11 @@ func TestAutomaticManagedResources(t *testing.T) {
 	}
 	run("sharing", "auto", "off")
 	update("six")
-	add("gamma")
+	gamma := add("gamma")
+	invokeCodXS(t, 1, "sharing", "sync", "auto")
+	if _, e := os.Stat(filepath.Join(gamma, skill)); !os.IsNotExist(e) {
+		t.Fatal("auto disabled for new recipient")
+	}
 	if strings.Contains(read(a, skill), "six") {
 		t.Fatal("auto disabled")
 	}
@@ -94,13 +102,19 @@ func TestAutomaticManagedResources(t *testing.T) {
 	}
 	run("sharing", "enabled", "off")
 	update("seven")
+	run("sharing", "auto", "on")
 	add("delta")
+	invokeCodXS(t, 1, "sharing", "sync", "auto")
+	if files, e := os.ReadDir(external); e != nil || len(files) != 0 {
+		t.Fatal("external write", e)
+	}
 	if strings.Contains(read(a, skill), "seven") || status()["source_id"] != id {
 		t.Fatal("paused")
 	}
 	run("sharing", "enabled", "on")
 	run("remove", "zulu")
 	add("another")
+	invokeCodXS(t, 1, "sharing", "sync", "auto")
 	if status()["source"] != "" || run("workspace", "select", "alpha")["default"] != true {
 		t.Fatal("silent election")
 	}
@@ -149,6 +163,19 @@ func TestProtectedChangesStayPending(t *testing.T) {
 	if !os.SameFile(before, after) {
 		t.Fatal("idle registry rewrite")
 	}
+	root, e := config.SharedCodexHome()
+	if e != nil {
+		t.Fatal(e)
+	}
+	catalog := filepath.Join(root, "catalog.json")
+	if e = os.WriteFile(catalog, []byte("invalid"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	put(doc, "Independent update")
+	run("sharing", "sync", "auto")
+	if raw, e := os.ReadFile(catalog); e != nil || string(raw) != "invalid" || !strings.Contains(read(doc), "Independent update") {
+		t.Fatal("catalog isolation")
+	}
 }
 func TestLegacyInstructionConsent(t *testing.T) {
 	setupCodXS(t)
@@ -182,8 +209,8 @@ func TestLegacyInstructionConsent(t *testing.T) {
 		t.Fatal("legacy approval reused")
 	}
 	run("sharing", "sync", run("sharing", "preview")["review"].(string))
-	if _, e = os.Stat(file(dst)); e != nil {
-		t.Fatal(e)
+	if data, err := os.ReadFile(file(dst)); err != nil || !strings.Contains(string(data), "Legacy notes") {
+		t.Fatal("reviewed copy missing")
 	}
 	run("sharing", "instructions", "off")
 	if run("sharing", "status")["instructions"] != false {

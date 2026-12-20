@@ -187,6 +187,9 @@ func TestManagedExclusionSurvivesRename(t *testing.T) {
 	}
 	invokeCodXS(t, 1, "sharing", "sync", digest)
 	run("sharing", "sync", "auto")
+	if read(dst) != before || !strings.Contains(read(other), "v2") {
+		t.Fatal("automatic exclusion")
+	}
 	invokeCodXS(t, 1, "sharing", "recipient", "origin", "off")
 	run("rename", "first", "renamed")
 	plan := run("sharing", "preview")
