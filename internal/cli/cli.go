@@ -832,7 +832,7 @@ func (a *App) cmdConfigPath(args []string) int {
 }
 
 func (a *App) profile(name string) (config.Profile, bool, error) {
-	cfg, err := config.Load()
+	cfg, err := config.LoadAvailable()
 	if err != nil {
 		return config.Profile{}, false, err
 	}

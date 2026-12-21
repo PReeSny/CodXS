@@ -255,7 +255,7 @@ func (a *App) cmdSessionResolve(args []string) int {
 }
 
 func (a *App) resolveSessionProfile(projectPath, explicit string) (string, config.Profile, error) {
-	cfg, err := config.Load()
+	cfg, err := config.LoadAvailable()
 	if err != nil {
 		return "", config.Profile{}, err
 	}

@@ -135,7 +135,7 @@ func (a *App) cmdMCPAuth(subcommand string, args []string) int {
 		fmt.Fprintf(a.Err, "usage: codxs mcp %s PROFILE NAME [CODEX_MCP_%s_ARGS...]\n", subcommand, strings.ToUpper(subcommand))
 		return 2
 	}
-	cfg, err := config.Load()
+	cfg, err := config.LoadAvailable()
 	if err != nil {
 		return a.fail(err)
 	}

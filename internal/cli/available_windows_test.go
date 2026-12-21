@@ -45,6 +45,18 @@ func TestD01OfflinePeer(t *testing.T) {
 			run("show", "--id", good["id"].(string))
 			run("workspace", "select", "alpha")
 			run("effective", "alpha")
+			if pr, ok, err := app.profile("alpha"); err != nil || !ok || pr.ID != good["id"] {
+				t.Errorf("profile lookup: %v", err)
+			}
+			if _, pr, err := app.resolveSessionProfile(root, "alpha"); err != nil || pr.ID != good["id"] {
+				t.Errorf("session lookup: %v", err)
+			}
+			if _, _, err := app.resolveSessionProfile(root, ""); err == nil {
+				t.Error("session selected offline binding")
+			}
+			if _, ok, _ := app.profile("beta"); ok {
+				t.Error("offline profile returned")
+			}
 			run("daemon", "status", "alpha")
 			run("sharing", "status")
 			invokeCodXS(t, 1, "current", root)
