@@ -104,9 +104,6 @@ func (a *App) sharing(args []string) int {
 				flag = &s.Instructions
 			}
 			value := args[1] == "on"
-			if op == "instructions" && !value {
-				s.ReviewInstructions = false
-			}
 			if *flag != value {
 				*flag = value
 				s.Approved = false
@@ -129,6 +126,17 @@ func (a *App) sharing(args []string) int {
 		}
 		out := object{"enabled": !s.Disabled, "recipients": recipients, "excluded": excluded, "source": source, "source_id": s.SourceID, "mcp": s.MCP, "skills": s.Skills, "instructions": s.Instructions, "auto": s.Auto, "approved": s.Approved, "status": s.Status, "last_sync": s.Last}
 		a.result = out
+		// A legacy approval covers the catalog only. Keep the review gate
+		// through toggles and catalog-only syncs, including in the final JSON.
+		defer func() {
+			if !s.Disabled && source != "" && s.Instructions && s.ReviewInstructions {
+				switch s.Status {
+				case "", "Preview required", "In sync", "Updated":
+					s.Status = "Review required"
+					out["status"] = s.Status
+				}
+			}
+		}()
 		if op != "preview" && op != "sync" {
 			return nil
 		}
@@ -390,7 +398,7 @@ func (a *App) sharing(args []string) int {
 				if !c.Profiles[source].External {
 					s.ManagedAuto = true
 				}
-				if instructions.State == "Ready" {
+				if s.Instructions && instructions.State == "Ready" {
 					s.ReviewInstructions = false
 				}
 			}
