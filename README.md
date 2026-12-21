@@ -2,7 +2,8 @@
 
 A workspace manager for Codex CLI on Windows.
 
-Use one terminal for your personal and work accounts. Check how much usage you have left, then pick a workspace for your project.
+Check your usage limits, switch accounts and open projects
+with the right workspace from a single terminal.
 
 ![CodXS compares usage limits, selects Platform under Studio and sets it as the default workspace.](docs/media/codxs.gif)
 
@@ -70,6 +71,8 @@ Separate workspaces run under the same Windows user and may share the operating 
 Your default workspace is the one `codxs open` uses. Your sharing source is the one you copy settings from. Changing the default with **f** leaves the source unchanged.
 
 For example, put shared coding conventions in the source workspace’s global `AGENTS.md`. CodXS copies its contents into a managed block above each receiving workspace’s personal notes. Keep private information out of the source file. Start a new Codex session to pick up changes.
+
+![CodXS enables Global Instructions, reviews the shared block and previews it above a workspace’s personal notes.](docs/media/global-instructions.gif)
 
 On fresh installations, the first managed workspace becomes the source. CodXS checks for updates when you add a managed workspace and before launch. Imported sources require manual sync. To receive changes in an imported workspace, give consent and review the proposed updates.
 
