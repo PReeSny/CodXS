@@ -2,10 +2,11 @@
 
 ## 0.8.0-rc.3
 
-- Start sharing eligible resources from the first managed workspace on new installations.
-- Sync global Codex instructions while preserving personal notes. Review adoption, conflicts and undo per workspace.
-- Keep protected resources pending while independent updates proceed. Allow launches when sharing fails.
-- Preserve existing preferences and require review before older policies can distribute instructions.
+- On fresh installations, CodXS uses the first managed workspace as the source for shared MCP server configurations, skills and global instructions.
+- CodXS syncs eligible changes when you add a managed workspace and checks again before launch. You can still launch a session if synchronization fails.
+- Shared instructions appear above personal notes in each workspace’s global `AGENTS.md`. You can review differences and undo changes per workspace.
+- Changes that need approval stay pending while other updates proceed.
+- Upgrades preserve your sharing preferences. Previous approvals for MCP servers and skills do not authorize sharing global instructions.
 
 ## 0.8.0-rc.2
 
