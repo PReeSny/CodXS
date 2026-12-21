@@ -360,15 +360,21 @@ func (a *App) sharing(args []string) int {
 			}
 			for _, n := range catalogReady {
 				d, bad := project(target(c.Profiles[n]), c.Profiles[n], n, kind, true)
-				profiles[n] = d
-				if d["error"] != nil {
-					unavailable = append(unavailable, n)
+				if c.Profiles[n].External {
+					d["recipient"] = true
 				}
+				profiles[n] = d
 				if bad && !slices.Contains(pending, n) {
 					pending = append(pending, n)
 				}
 			}
+			// Count the final result once per destination. A projection can
+			// surface the same error in both the preview and the write.
+			unavailable = []string{}
 			for _, n := range config.SortedProfileNames(c) {
+				if d, ok := profiles[n].(object); ok && d["error"] != nil {
+					unavailable = append(unavailable, n)
+				}
 				ip, ok := copies[n]
 				if !ok {
 					continue

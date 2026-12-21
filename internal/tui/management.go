@@ -277,7 +277,7 @@ func (p *pane) showReview(d record) {
 	add("", "Destinations")
 	profiles, _ := d["profiles"].(record)
 	targets := list("targets")
-	ready, blocked := 0, 0
+	ready, blocked, partial := 0, 0, 0
 	for _, n := range p.orderedNames() {
 		if n == source {
 			continue
@@ -285,12 +285,27 @@ func (p *pane) showReview(d record) {
 		detail, _ := profiles[n].(record)
 		skills, _ := detail["skills"].(sharedmcp.SkillPlan)
 		target := slices.Contains(targets, n)
+		if target {
+			pr := p.cfg.Profiles[n]
+			if detail["id"] != pr.ID || s == nil || s.Excluded[pr.ID] || pr.External && (pr.Identity == "" || !s.Recipients[pr.ID]) {
+				valid = false
+			}
+		}
 		state := "Up to date"
 		reason, _ := detail["error"].(string)
 		switch {
 		case detail["error"] != nil || slices.Contains(list("failed"), n):
-			state = "Blocked · " + firstDisplay(map[string]string{"mcp_unavailable": "MCP settings unavailable", "skills_unavailable": "Skills unavailable"}[reason], "Cannot read destination")
-			blocked++
+			message := firstDisplay(map[string]string{"mcp_unavailable": "MCP settings unavailable", "skills_unavailable": "Skills unavailable"}[reason], "Cannot read destination")
+			ip, _ := detail["instructions"].(sharedmcp.InstructionPlan)
+			skillsReady := reason == "mcp_unavailable" && skills.Changed() && len(skills.Remove) == 0
+			mcpReady := reason == "skills_unavailable" && detail["changed"] == true
+			if target && (ip.Changed() || skillsReady || mcpReady) {
+				state = "Partial · " + message
+				partial++
+			} else {
+				state = "Blocked · " + message
+				blocked++
+			}
 		case slices.Contains(list("excluded"), n):
 			state = "Excluded"
 		case slices.Contains(list("external"), n):
@@ -299,10 +314,6 @@ func (p *pane) showReview(d record) {
 				state = "Blocked · identity not verified"
 			}
 		case target:
-			pr := p.cfg.Profiles[n]
-			if detail["id"] != pr.ID || s == nil || s.Excluded[pr.ID] || pr.External && (pr.Identity == "" || !s.Recipients[pr.ID]) {
-				valid = false
-			}
 			state = "Ready"
 			ready++
 			if slices.Contains(list("pending"), n) {
@@ -366,14 +377,17 @@ func (p *pane) showReview(d record) {
 			add(kind.label, p.publicText(k))
 		}
 	}
-	canApply := valid && ready == len(targets) && (ready > 0 || blocked == 0 && len(profiles) > 0)
+	planned := ready + partial
+	canApply := valid && planned == len(targets) && (planned > 0 || blocked == 0 && len(profiles) > 0)
 	var result string
 	action, label := "approve", "Apply changes"
 	switch {
-	case !valid || ready != len(targets):
+	case !valid || planned != len(targets):
 		result = "Plan unavailable · review again"
 	case !canApply:
 		result = "No destinations ready"
+	case partial > 0:
+		result = "Only available resources will change"
 	case ready == 0 && len(list("added"))+len(list("updated"))+len(list("conflicts")) == 0:
 		result = "Destinations up to date"
 		label = "Approve sharing policy"
@@ -390,7 +404,7 @@ func (p *pane) showReview(d record) {
 	if canApply && len(list("conflicts")) > 0 {
 		action, label = "preferSource", "Use source for shared conflicts"
 	}
-	if ready > 0 && canApply && (blocked > 0 || len(list("external"))+len(list("excluded")) > 0) {
+	if partial == 0 && ready > 0 && canApply && (blocked > 0 || len(list("external"))+len(list("excluded")) > 0) {
 		result = "Only ready destinations will change"
 	}
 	add("Result", result)
