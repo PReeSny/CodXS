@@ -12,7 +12,7 @@ PUBLIC = (
     'README.md', 'CHANGELOG.md', 'LICENSE', 'THIRD-PARTY-NOTICES', 'SECURITY.md',
     'CONTRIBUTING.md', 'scripts/install.ps1', 'scripts/codxs-admin.ps1',
     'docs/CLI.md', 'docs/CATALOG-V1.md', 'docs/media/codxs.gif', 'docs/media/accounts.png',
-    'docs/MIGRATION.md',
+    'docs/media/global-instructions.gif', 'docs/MIGRATION.md',
 )
 
 
