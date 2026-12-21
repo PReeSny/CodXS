@@ -127,7 +127,7 @@ CodXS checks for eligible updates when you register a workspace, launch a sessio
 - **Review required** for new or changed commands, credential references and multi-file skills.
 - **Imported workspaces** require manual sync when used as sources. External destinations require consent and a review of changes.
 
-The JSON `approved` field records a reviewed policy. It is separate from eligibility for routine managed updates. Turning off automatic sync leaves manual sync available. Turning off a resource stops its updates without removing copies.
+The JSON `approved` field records a reviewed policy. It is separate from eligibility for routine managed updates. The interface shows **Preview required** for an unreviewed policy. Turning off automatic sync leaves manual sync available. Turning off a resource stops its updates without removing copies.
 
 Preserve external references. The interactive workspace has Accounts and Settings. Use Settings → Shared Resources for source selection, recipients and reviewed distribution. Configure the resources in Codex itself. A successful sync verifies configuration distribution only. Runtime operation, login and readiness remain unverified. Catalog administration, daemon controls and technical registration names remain available through existing commands.
 
@@ -137,7 +137,7 @@ Account, identity, models and limits can use temporary app-server queries. Usage
 
 ### Global Instructions
 
-Global Instructions works independently of MCP servers and skills. In **Settings → Shared Resources**, use **Copy from** and **Share with** to adjust the scope. Open **Review changes** for a preview. Use **View differences** to inspect a proposed block before applying it. Imported workspaces require explicit consent and a fresh review for updates.
+Global Instructions works independently of MCP servers and skills. In **Settings → Shared Resources**, use **Copy from** and **Share with** to adjust the scope. Open **Review changes** for a preview. Use **View differences** to inspect a proposed block before applying it. Imported workspaces require explicit consent and a fresh review for updates. After you resolve an instruction conflict, check `pending` again. The same workspace may still need a decision about an MCP server or skill.
 
 ```powershell
 codxs sharing source Atlas

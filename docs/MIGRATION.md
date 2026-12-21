@@ -3,12 +3,12 @@
 Choose one installation method per Windows user. Close active sessions and make a private backup of the data directory before changing versions. Compare the ZIP hash with its entry in a trusted copy of `SHA256SUMS` before extraction.
 
 ```powershell
-Get-FileHash .\codxs-0.8.0-rc.3-windows-amd64.zip -Algorithm SHA256
+Get-FileHash .\codxs-0.8.0-rc.4-windows-amd64.zip -Algorithm SHA256
 ```
 
 ## Shared Resources
 
-Upgrades keep the current source and explicit switches. An older registry without a source policy keeps its legacy behavior. If your previous version had no instructions setting, the switch may appear enabled. Earlier approvals for MCP servers and skills do not cover global instructions. Inspect the source and use **Review changes** before the first copy.
+Upgrades keep the current source and explicit switches. An older registry without a source policy keeps its legacy behavior. If your previous version had no instructions setting, the switch may appear enabled. Earlier approvals for MCP servers and skills do not cover global instructions. If you upgrade from RC.2, you may see **Review required** even after MCP servers and skills have synced. Inspect the source and use **Review changes** before the first copy of global instructions.
 
 Before returning to RC.2, pause sharing and back up the registry, catalog, instruction recovery data and workspace files together. RC.2 cannot manage instruction blocks. They remain visible to Codex. Remove them through **Review changes** first if needed. Keep the source unchanged while using RC.2. Changing it resets publication history, including the saved instruction preferences. After upgrading again, verify the source, switches and preview before resuming.
 

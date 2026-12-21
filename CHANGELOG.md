@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0-rc.4
+
+- You can open CodXS and use available workspaces even when another workspace is offline.
+- Resolving a conflict in global instructions keeps unrelated MCP server and skill conflicts visible. The result reflects the remaining choices.
+- Resizing the terminal during review keeps the selected action and destination in focus.
+- Shared Resources now shows when a sharing policy still needs review.
+- After an upgrade from RC.2, syncing MCP servers and skills no longer hides a pending review of global instructions.
+- A partial sync counts each failed workspace once.
+
 ## 0.8.0-rc.3
 
 - On fresh installations, CodXS uses the first managed workspace as the source for shared MCP server configurations, skills and global instructions.

@@ -19,7 +19,7 @@ with the right workspace from a single terminal.
 
 **Requirements** · Windows x64 and a separate installation of Codex CLI.
 
-[0.8.0-rc.3](https://github.com/PReeSny/CodXS/releases/tag/v0.8.0-rc.3) is a pre-release. The executable is unsigned.
+[0.8.0-rc.4](https://github.com/PReeSny/CodXS/releases/tag/v0.8.0-rc.4) is a pre-release. The executable is unsigned.
 
 **Quick install** · This installs the version currently published on GitHub Pages. Review the [public installer](https://preesny.github.io/CodXS/install.ps1) first. The following command downloads and runs it in Windows PowerShell 5.1 or PowerShell 7.
 
@@ -33,10 +33,10 @@ Open a new terminal and start CodXS.
 codxs
 ```
 
-**Install RC.3 manually** · Download the Windows x64 ZIP from the [release page](https://github.com/PReeSny/CodXS/releases/tag/v0.8.0-rc.3). In the download folder, run:
+**Install RC.4 manually** · Download the Windows x64 ZIP from the [release page](https://github.com/PReeSny/CodXS/releases/tag/v0.8.0-rc.4). In the download folder, run:
 
 ```powershell
-Get-FileHash .\codxs-0.8.0-rc.3-windows-amd64.zip -Algorithm SHA256
+Get-FileHash .\codxs-0.8.0-rc.4-windows-amd64.zip -Algorithm SHA256
 ```
 
 Compare the result with the ZIP entry in a trusted copy of `SHA256SUMS`. If they match, extract the entire archive and run these commands from the extracted folder.

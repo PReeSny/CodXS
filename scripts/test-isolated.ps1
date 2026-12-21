@@ -74,6 +74,6 @@ switch($Job){
  'build' {& $go build -trimpath -o "$Lab\bin\codxs-dev.exe" ./cmd/codxs}
  'package' {& $py -B scripts/package.py "$Lab\bin\codxs-dev.exe" "$Lab\release"}
  'release' {& $py -B scripts/test-release.py "$Lab\release"}
- 'scoop' {& $pwsh -NoProfile -File "$repo\scripts\test-scoop.ps1" -Dist "$Lab\release" -Version 0.8.0-rc.3}
+ 'scoop' {& $pwsh -NoProfile -File "$repo\scripts\test-scoop.ps1" -Dist "$Lab\release" -Version 0.8.0-rc.4}
  default {throw 'Unknown test'}
 }
