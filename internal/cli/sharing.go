@@ -259,22 +259,30 @@ func (a *App) sharing(args []string) int {
 				pending = append(pending, n)
 			}
 			slices.Sort(pending)
-			catalogPending := slices.Clone(pending)
-			catalogReady := slices.Clone(ready)
-			for _, n := range config.SortedProfileNames(c) {
-				ip, ok := copies[n]
-				if !ok {
-					continue
+			catalogPending := pending
+			catalogReady := ready
+			// A profile can have independent catalog and instruction conflicts.
+			// Rebuild from resource plans even after resolving a single block.
+			aggregate := func() {
+				pending, ready = slices.Clone(catalogPending), slices.Clone(catalogReady)
+				for _, n := range config.SortedProfileNames(c) {
+					ip, ok := copies[n]
+					if !ok {
+						continue
+					}
+					if ip.Changed() && !slices.Contains(ready, n) {
+						ready = append(ready, n)
+					}
+					if s.Instructions && (instructions.State != "Unavailable" || s.InstructionHistory) && !ip.Changed() && ip.State != "No changes" && !slices.Contains(pending, n) {
+						pending = append(pending, n)
+					}
 				}
-				if ip.Changed() && !slices.Contains(ready, n) {
-					ready = append(ready, n)
-				}
-				if s.Instructions && (instructions.State != "Unavailable" || s.InstructionHistory) && !ip.Changed() && ip.State != "No changes" && !slices.Contains(pending, n) {
-					pending = append(pending, n)
-				}
+
+				out["pending"], out["targets"] = pending, ready
 			}
+			aggregate()
 			out["added"], out["updated"], out["incompatible"], out["conflicts"], out["retained"] = plan.Added, plan.Updated, plan.Incompatible, plan.Conflicts, plan.Retained
-			out["profiles"], out["external"], out["pending"], out["targets"] = profiles, external, pending, ready
+			out["profiles"], out["external"] = profiles, external
 			out["failed"] = unavailable
 			out["revision"] = cat.Revision()
 			// Re-registering a destination with the same name must invalidate the preview.
@@ -310,21 +318,17 @@ func (a *App) sharing(args []string) int {
 				}
 				s.InstructionHistory = true
 				s.Status = "Review required"
-				if resolution == "adopt" || resolution == "prepend" {
-					remaining := slices.DeleteFunc(slices.Clone(pending), func(name string) bool { return name == n && !slices.Contains(catalogPending, n) })
-					out["pending"] = remaining
-					profiles[n].(object)["instructions"] = instructions.Plan(privateRoot, c.Profiles[n], false, "")
-					if s.Approved && len(remaining) == 0 && len(ready) == 0 && len(unavailable) == 0 && len(plan.Conflicts)+len(plan.Added)+len(plan.Updated) == 0 {
-						s.Status = "Updated"
-						s.Last = time.Now().UTC().Format(time.RFC3339)
-					}
-				}
-				if resolution == "keep" {
+				copies[n] = instructions.Plan(privateRoot, c.Profiles[n], false, "")
+				profiles[n].(object)["instructions"] = copies[n]
+				aggregate()
+				switch {
+				case len(unavailable) > 0:
+					s.Status = "Sync failed"
+				case len(pending) > 0:
 					s.Status = "Pending conflicts"
-				}
-				if resolution == "restore" && len(pending) == 1 && len(ready) == 0 && len(unavailable) == 0 {
+				case len(ready) == 0 && len(plan.Conflicts)+len(plan.Added)+len(plan.Updated)+len(plan.Incompatible) == 0 &&
+					(resolution == "restore" || s.Approved && (resolution == "adopt" || resolution == "prepend")):
 					s.Status = "Updated"
-					out["pending"] = []string{}
 					s.Last = time.Now().UTC().Format(time.RFC3339)
 				}
 				out["status"], out["last_sync"] = s.Status, s.Last
