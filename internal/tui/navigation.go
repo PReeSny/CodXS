@@ -97,6 +97,20 @@ func (p *pane) cancelForm() {
 		}
 	}
 	p.choice = min(f.choice, max(0, len(menu)-1))
+	if p.document() && f.item != "" {
+		p.focusDocumentItem(menu, f.item)
+	}
+}
+
+// Wrapped descriptions change row indices. Anchor the action and its
+// destination by value and scroll only enough to keep that row visible.
+func (p *pane) focusDocumentItem(menu []option, value string) {
+	if at := slices.IndexFunc(menu, func(o option) bool { return o.value == value }); at >= 0 {
+		p.choice = at
+		p.formTop = min(at, max(p.formTop, at-p.height()+1))
+	} else {
+		p.choice = len(menu)
+	}
 }
 
 func (p *pane) adminSetting(key string) tea.Cmd {

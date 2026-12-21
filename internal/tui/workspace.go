@@ -650,11 +650,7 @@ func (p *pane) finish(m result) tea.Cmd {
 				filter, cursor, top := p.edit, p.cursor, p.formTop
 				p.changeSharing("recipients")
 				p.edit, p.cursor, p.formTop = filter, cursor, top
-				if at := slices.IndexFunc(p.menu(), func(o option) bool { return o.value == p.recipientID }); at >= 0 {
-					p.choice = at
-				} else {
-					p.selectVisible(p.menu())
-				}
+				p.focusDocumentItem(p.menu(), p.recipientID)
 				return nil
 			}
 		}

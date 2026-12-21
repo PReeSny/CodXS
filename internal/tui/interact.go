@@ -16,8 +16,17 @@ func (p *pane) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	defer p.clampDocument()
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
+		var selected string
+		if p.document() {
+			if menu := p.menu(); p.choice < len(menu) {
+				selected = menu[p.choice].value
+			}
+		}
 		p.terminalW, p.terminalH = max(1, m.Width), max(1, m.Height)
 		p.w, p.h = min(frameWidth, p.terminalW), min(frameHeight, p.terminalH)
+		if selected != "" {
+			p.focusDocumentItem(p.menu(), selected)
+		}
 	case registryRead:
 		p.reloading = false
 		// A registry read must not replace a newer write or rebase a modal.
