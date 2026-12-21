@@ -106,6 +106,7 @@ type AccountOpening struct {
 }
 
 type Config struct {
+	Unavailable   []string        `json:"-"` // Names omitted from a read-only view.
 	SkipSetup     bool            `json:"skip_setup,omitempty"`
 	Expanded      map[string]bool `json:"expanded,omitempty"`
 	LastWorkspace string          `json:"last_workspace,omitempty"`
@@ -240,8 +241,14 @@ func loadRegistry(unavailable map[string]Profile) (*Config, error) {
 	}
 	defer unlock()
 	cfg, e := readRegistry(path, unavailable)
-	if e == nil && len(unavailable) > 0 && len(cfg.Profiles) == 0 {
-		cfg.SkipSetup = true
+	if e == nil && len(unavailable) > 0 {
+		for n := range unavailable {
+			cfg.Unavailable = append(cfg.Unavailable, n)
+		}
+		sort.Strings(cfg.Unavailable)
+		if len(cfg.Profiles) == 0 {
+			cfg.SkipSetup = true
+		}
 	}
 	return cfg, e
 }
@@ -300,7 +307,7 @@ func readRegistry(path string, unavailable map[string]Profile) (*Config, error) 
 			return nil, fmt.Errorf("invalid profile in config: %w", err)
 		}
 	}
-	if err := validateHomes(cfg, unavailable); err != nil {
+	if err := validateHomes(cfg, unavailable, true); err != nil {
 		return nil, err
 	}
 	for n := range unavailable {
@@ -328,16 +335,23 @@ func Save(cfg *Config) error {
 // each other's changes even when each individual rename is atomic.
 func Update(mutate func(*Config) error) error { return Transaction(false, mutate) }
 func Transaction(preview bool, mutate func(*Config) error) error {
-	return transaction(preview, nil, mutate)
+	return transaction(preview, nil, false, mutate)
 }
 
 // SharingTransaction isolates offline registrations during planning. Only
 // sharing preferences can change. Restore all registrations before saving.
 func SharingTransaction(preview bool, mutate func(*Config, map[string]Profile) error) error {
 	offline := map[string]Profile{}
-	return transaction(preview, offline, func(c *Config) error { return mutate(c, offline) })
+	return transaction(preview, offline, true, func(c *Config) error { return mutate(c, offline) })
 }
-func transaction(preview bool, offline map[string]Profile, mutate func(*Config) error) error {
+
+// WorkspaceTransaction can select or edit available workspaces, never register
+// or remove one. The original offline entries are restored under the same lock.
+func WorkspaceTransaction(preview bool, mutate func(*Config) error) error {
+	return transaction(preview, map[string]Profile{}, false, mutate)
+}
+
+func transaction(preview bool, offline map[string]Profile, sharingOnly bool, mutate func(*Config) error) error {
 	if mutate == nil {
 		return errors.New("config update function is required")
 	}
@@ -355,7 +369,7 @@ func transaction(preview bool, offline map[string]Profile, mutate func(*Config) 
 		return err
 	}
 	var before []byte
-	if offline != nil {
+	if sharingOnly {
 		before, _ = json.Marshal(cfg.Sharing)
 	}
 	if err := mutate(cfg); err != nil {
@@ -364,7 +378,7 @@ func transaction(preview bool, offline map[string]Profile, mutate func(*Config) 
 	if preview {
 		return nil
 	}
-	if offline != nil {
+	if sharingOnly {
 		after, _ := json.Marshal(cfg.Sharing)
 		if string(before) == string(after) {
 			return nil
@@ -412,7 +426,10 @@ func writeRegistry(path string, cfg *Config, offline map[string]Profile) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	if err := validateHomes(cfg, offline); err != nil {
+	if len(cfg.Unavailable) > 0 {
+		return errors.New("cannot save an incomplete registry")
+	}
+	if err := validateHomes(cfg, offline, false); err != nil {
 		return err
 	}
 	cfg.Version = CurrentVersion

@@ -25,12 +25,20 @@ func (a *App) operation(name, id string, args ...string) (any, error) {
 }
 
 func (a *App) transaction(preview bool, fn func(*config.Config) error) error {
-	return config.Transaction(preview, func(c *config.Config) error {
+	return config.Transaction(preview, a.checkedSelection(fn))
+}
+
+func (a *App) workspaceTransaction(preview bool, fn func(*config.Config) error) error {
+	return config.WorkspaceTransaction(preview, a.checkedSelection(fn))
+}
+
+func (a *App) checkedSelection(fn func(*config.Config) error) func(*config.Config) error {
+	return func(c *config.Config) error {
 		if a.expectedID != "" && c.Profiles[a.selected].ID != a.expectedID {
 			return errors.New("selection changed")
 		}
 		return fn(c)
-	})
+	}
 }
 
 func (a *App) launch(name, id string, prefs config.Preferences, isolated bool) error {

@@ -104,7 +104,7 @@ func (a *App) perform(op string, args []string) int {
 			if len(args) < 2 {
 				return 2
 			}
-			cfg, err := config.Load()
+			cfg, err := config.LoadAvailable()
 			if err != nil {
 				return 1
 			}
@@ -195,7 +195,7 @@ func (a *App) perform(op string, args []string) int {
 		if len(args) != 0 {
 			return 2
 		}
-		cfg, err := config.Load()
+		cfg, err := config.LoadAvailable()
 		if err != nil {
 			return 1
 		}
@@ -320,7 +320,11 @@ func (a *App) perform(op string, args []string) int {
 	default:
 		return 2
 	}
-	c, err := config.Load()
+	load := config.LoadAvailable
+	if op == "doctor" {
+		load = config.Load
+	}
+	c, err := load()
 	if err != nil {
 		return 1
 	}
@@ -375,6 +379,10 @@ func (a *App) perform(op string, args []string) int {
 	for _, name := range config.SortedProfileNames(c) {
 		profiles = append(profiles, view(name, c.Profiles[name]))
 	}
-	a.result = object{"profiles": profiles, "default": c.DefaultProfile}
+	result := object{"profiles": profiles, "default": c.DefaultProfile}
+	if len(c.Unavailable) > 0 {
+		result["failed"] = c.Unavailable
+	}
+	a.result = result
 	return 0
 }

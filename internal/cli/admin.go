@@ -29,7 +29,7 @@ func (a *App) administer(op string, args []string) int {
 		return 2
 	}
 	name := args[0]
-	cfg, err := config.Load()
+	cfg, err := config.LoadAvailable()
 	if err != nil {
 		return 1
 	}
@@ -176,7 +176,7 @@ func (a *App) collect(op string, args []string) int {
 	if len(args) != 1 {
 		return 2
 	}
-	c, e := config.Load()
+	c, e := config.LoadAvailable()
 	if e != nil {
 		return 1
 	}
@@ -191,6 +191,9 @@ func (a *App) collect(op string, args []string) int {
 	}
 	rows := map[string]object{}
 	failures := []string{}
+	if !single {
+		failures = append(failures, c.Unavailable...)
+	}
 	groups := map[string][]string{}
 	seen := map[string]bool{}
 	duplicate := map[string]bool{}

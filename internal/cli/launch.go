@@ -85,7 +85,7 @@ func (a *App) effective(args []string) int {
 	if len(args) > 1 {
 		return 2
 	}
-	c, e := config.Load()
+	c, e := config.LoadAvailable()
 	if e != nil {
 		return 1
 	}

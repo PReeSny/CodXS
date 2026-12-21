@@ -20,7 +20,7 @@ func (a *App) workspace(args []string) int {
 	if arity[op] != len(args) && !(op == "select" && len(args) == 3) {
 		return 2
 	}
-	err := a.transaction(a.preview || op == "list" || op == "select", func(c *config.Config) error {
+	err := a.workspaceTransaction(a.preview || op == "list" || op == "select", func(c *config.Config) error {
 		row := func(n string) object {
 			pr := c.Profiles[n]
 			return object{"name": n, "id": pr.ID, "display_name": pr.DisplayName, "group": pr.Group, "start_dir": pr.StartDir, "default": c.DefaultProfile == n}

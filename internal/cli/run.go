@@ -223,7 +223,7 @@ func (a *App) cmdShell(args []string) int {
 		fmt.Fprintln(a.Err, "usage: codxs shell PROFILE")
 		return 2
 	}
-	cfg, err := config.Load()
+	cfg, err := config.LoadAvailable()
 	if err != nil {
 		return a.fail(err)
 	}

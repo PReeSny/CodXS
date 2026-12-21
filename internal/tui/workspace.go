@@ -207,6 +207,9 @@ func newPane(ctx context.Context, filter string, call operation, launch func(str
 	if len(cfg.Profiles) > 0 {
 		p.refreshActivity()
 	}
+	if len(cfg.Unavailable) > 0 {
+		p.notice = "Workspace unavailable · check directories and refresh"
+	}
 	if e != nil {
 		p.notice = "Invalid ui.json · Settings → reset"
 	}

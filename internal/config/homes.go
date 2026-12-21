@@ -36,7 +36,7 @@ func NativePath(path string) (string, error) {
 	return abs, nil
 }
 
-func validateHomes(c *Config, unavailable map[string]Profile) error {
+func validateHomes(c *Config, unavailable map[string]Profile, reading bool) error {
 	ids := map[string]bool{}
 	dirs := map[string]bool{}
 	names := map[string]bool{}
@@ -58,7 +58,7 @@ func validateHomes(c *Config, unavailable map[string]Profile) error {
 		}
 		id, err := DirectoryID(p.CodexHome)
 		if err != nil || id != p.Identity {
-			if _, known := unavailable[name]; known || unavailable != nil && c.Sharing != nil && c.Sharing.Instructions {
+			if _, known := unavailable[name]; known || reading && unavailable != nil {
 				unavailable[name] = p
 				continue
 			}

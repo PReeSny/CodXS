@@ -341,11 +341,17 @@ func (a *App) cmdList(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	cfg, err := config.Load()
+	cfg, err := config.LoadAvailable()
 	if err != nil {
 		return a.fail(err)
 	}
+	for _, n := range cfg.Unavailable {
+		fmt.Fprintf(a.Err, "profile %s directory changed or unavailable\n", n)
+	}
 	names := config.SortedProfileNames(cfg)
+	if len(names) == 0 && len(cfg.Unavailable) > 0 {
+		return 1
+	}
 	if len(names) == 0 {
 		fmt.Fprintln(a.Out, "No profiles. Add one with: codxs add NAME")
 		return 0
@@ -385,7 +391,7 @@ func (a *App) cmdShow(args []string) int {
 		fmt.Fprintln(a.Err, "usage: codxs show NAME")
 		return 2
 	}
-	cfg, err := config.Load()
+	cfg, err := config.LoadAvailable()
 	if err != nil {
 		return a.fail(err)
 	}
@@ -429,7 +435,7 @@ func (a *App) cmdDefault(args []string) int {
 		if fs.NArg() != 0 {
 			return a.fail(errors.New("--clear does not accept a profile name"))
 		}
-		if err := a.transaction(a.preview, func(cfg *config.Config) error {
+		if err := a.workspaceTransaction(a.preview, func(cfg *config.Config) error {
 			cfg.DefaultProfile = ""
 			return nil
 		}); err != nil {
@@ -439,7 +445,7 @@ func (a *App) cmdDefault(args []string) int {
 		return 0
 	}
 	if fs.NArg() == 0 {
-		cfg, err := config.Load()
+		cfg, err := config.LoadAvailable()
 		if err != nil {
 			return a.fail(err)
 		}
@@ -455,7 +461,7 @@ func (a *App) cmdDefault(args []string) int {
 		return 2
 	}
 	name := fs.Arg(0)
-	if err := a.transaction(a.preview, func(cfg *config.Config) error {
+	if err := a.workspaceTransaction(a.preview, func(cfg *config.Config) error {
 		return setDefaultWorkspace(cfg, name)
 	}); err != nil {
 		return a.fail(err)
@@ -535,12 +541,12 @@ func (a *App) cmdCurrent(args []string) int {
 	if len(args) == 1 {
 		path = args[0]
 	}
-	cfg, err := config.Load()
+	cfg, err := config.LoadAvailable()
 	if err != nil {
 		return a.fail(err)
 	}
 	profile, source, ok := config.ResolveProfile(cfg, path)
-	if !ok {
+	if _, available := cfg.Profiles[profile]; !ok || !available {
 		fmt.Fprintln(a.Out, "(none)")
 		return 1
 	}
@@ -618,7 +624,7 @@ func (a *App) cmdStatus(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	cfg, err := config.Load()
+	cfg, err := config.LoadAvailable()
 	if err != nil {
 		return a.fail(err)
 	}

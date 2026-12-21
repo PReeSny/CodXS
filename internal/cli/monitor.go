@@ -161,7 +161,7 @@ func (a *App) daemonTargets(args []string, all, allByDefault bool) (*config.Conf
 	if len(args) > 1 {
 		return nil, nil, nil, errors.New("expected one PROFILE or --all")
 	}
-	cfg, err := config.Load()
+	cfg, err := config.LoadAvailable()
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -270,7 +270,7 @@ func (a *App) cmdUI(args []string) int {
 }
 
 func (a *App) monitorInputs(profile, project string) (*config.Config, *appserver.Manager, monitor.Filter, error) {
-	cfg, err := config.Load()
+	cfg, err := config.LoadAvailable()
 	if err != nil {
 		return nil, nil, monitor.Filter{}, err
 	}
