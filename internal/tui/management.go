@@ -229,6 +229,8 @@ func (p *pane) shareStatus() string {
 		state = "External source · review changes"
 	case s.ReviewInstructions && s.Instructions:
 		state = "Review Global Instructions"
+	case s.Status == "Preview required":
+		state = s.Status
 	case s.ManagedAuto && s.Status == "":
 		state = "Ready"
 	case !s.ManagedAuto && !s.Approved && s.Auto:
@@ -239,11 +241,11 @@ func (p *pane) shareStatus() string {
 		state = s.Status
 	case s.Status == "Pending conflicts" || s.Status == "Incompatible resources":
 		state = s.Status
-	case s.Status == "Updated" && s.Last != "":
+	case s.Status == "Updated":
 		state = "Configuration updated"
-	case s.Status == "In sync" && s.Last != "":
+	case s.Status == "In sync":
 		state = "Configuration in sync"
-	default:
+	case s.Approved:
 		state = "Approved"
 	}
 	if last, err := time.Parse(time.RFC3339, s.Last); err == nil && (s.Status == "Updated" || s.Status == "In sync") {
