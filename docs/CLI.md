@@ -121,7 +121,13 @@ Use `permissions NAME yolo --confirm` only with explicit authorization. Legacy `
 
 Workspace labels never select a login. Use a registration ID where supported or pass the exact registration name. Managed destinations are included by default. The status field `excluded` lists managed exclusions. Removing a destination from distribution leaves existing copies intact. A group never authorizes copying authentication or sessions. Source sharing reads local definitions and skips managed copies. New installations enable sharing, all three resource types and automatic sync. The first managed registration sets the source inside the registry lock. Clearing or removing the source suspends distribution until you choose another. Changing the default does not select a source.
 
-Registration, launch and existing UI checks apply eligible updates. Automatic sync accepts validated endpoints without credential references and single-file documentation skills. New or changed commands, credential references and multi-file skills need review. Imported sources require manual sync. External destinations require consent and review of changes. The JSON `approved` field records a reviewed policy. It is separate from eligibility for routine managed updates. Turning off automatic sync leaves manual sync available. Turning off a resource stops its updates without removing copies.
+CodXS checks for eligible updates when you register a workspace, launch a session or trigger a check in the UI.
+
+- **Automatic sync** accepts validated endpoints without credential references and single-file documentation skills.
+- **Review required** for new or changed commands, credential references and multi-file skills.
+- **Imported workspaces** require manual sync when used as sources. External destinations require consent and a review of changes.
+
+The JSON `approved` field records a reviewed policy. It is separate from eligibility for routine managed updates. Turning off automatic sync leaves manual sync available. Turning off a resource stops its updates without removing copies.
 
 Preserve external references. The interactive workspace has Accounts and Settings. Use Settings → Shared Resources for source selection, recipients and reviewed distribution. Configure the resources in Codex itself. A successful sync verifies configuration distribution only. Runtime operation, login and readiness remain unverified. Catalog administration, daemon controls and technical registration names remain available through existing commands.
 

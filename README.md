@@ -1,20 +1,18 @@
 # CodXS
 
-CodXS (Codex eXtended Sessions) is a terminal workspace manager for **Codex CLI on Windows**.
+A workspace manager for Codex CLI on Windows.
 
-Switch between accounts, compare usage limits and open a project in the right workspace. If you use the same tools across accounts, you can share MCP servers, skills and global instructions while keeping separate notes for each workspace.
+Use one terminal for your personal and work accounts. Check how much usage you have left, then pick a workspace for your project.
 
-![CodXS starts in a terminal, selects Platform in Studio, sets it as the default and opens a new window from Commands.](docs/media/codxs.gif)
+![CodXS compares usage limits, selects Platform under Studio and sets it as the default workspace.](docs/media/codxs.gif)
 
-[Static screenshot](docs/media/accounts.png) · Recorded with fictional accounts and simulated limits.
+[Static screenshot](docs/media/accounts.png) · Fictional accounts and simulated limits. Blue highlights were added to the recording.
 
 ## Features
 
-- Group workspaces by account and compare usage limits and reset times.
-- Set a default workspace or assign a different one to a project folder.
+- Assign a workspace to a project folder so `codxs run` can pick it up automatically.
 - Import an existing Codex setup without moving its files.
-- Sync MCP server configurations, skills and [global instructions](docs/CLI.md#global-instructions).
-- Inspect pending changes and resolve conflicts before approving them.
+- Share MCP server configurations, skills and [global instructions](docs/CLI.md#global-instructions). Review conflicts before applying changes.
 
 ## Installation
 
@@ -34,7 +32,13 @@ Open a new terminal and start CodXS.
 codxs
 ```
 
-**Manual installation** · Download the ZIP from the [release page](https://github.com/PReeSny/CodXS/releases/tag/v0.8.0-rc.3), verify it against a trusted copy of `SHA256SUMS` and extract the entire archive.
+**Install RC.3 manually** · Download the Windows x64 ZIP from the [release page](https://github.com/PReeSny/CodXS/releases/tag/v0.8.0-rc.3). In the download folder, run:
+
+```powershell
+Get-FileHash .\codxs-0.8.0-rc.3-windows-amd64.zip -Algorithm SHA256
+```
+
+Compare the result with the ZIP entry in a trusted copy of `SHA256SUMS`. If they match, extract the entire archive and run these commands from the extracted folder.
 
 ```powershell
 .\install.ps1
@@ -63,11 +67,13 @@ Separate workspaces run under the same Windows user and may share the operating 
 
 ## Shared Resources
 
-Suppose you want every workspace to follow the same coding conventions. Put them in the global `AGENTS.md` of one workspace, called the **source**. CodXS copies the file’s contents into a managed block above each receiving workspace’s personal notes. Keep private notes out of the source file. Start a new Codex session to pick up changes.
+Your default workspace is the one `codxs open` uses. Your sharing source is the one you copy settings from. Changing the default with **f** leaves the source unchanged.
 
-On a fresh installation, the first workspace that CodXS manages becomes the source. CodXS syncs eligible changes when you add a managed workspace and checks again before launch. Changing the default workspace with **f** leaves the source unchanged.
+For example, put shared coding conventions in the source workspace’s global `AGENTS.md`. CodXS copies its contents into a managed block above each receiving workspace’s personal notes. Keep private information out of the source file. Start a new Codex session to pick up changes.
 
-In **Settings → Shared Resources**, change the source, exclude a workspace or pause synchronization. Pausing keeps existing copies. Open **Review changes** to inspect differences, resolve conflicts or undo instruction changes. Imported workspaces require your approval and a fresh review for instruction updates.
+On fresh installations, the first managed workspace becomes the source. CodXS checks for updates when you add a managed workspace and before launch. Imported sources require manual sync. To receive changes in an imported workspace, give consent and review the proposed updates.
+
+In **Settings → Shared Resources**, you can change the source, exclude a workspace or pause synchronization. Pausing keeps existing copies. Open **Review changes** to inspect differences, resolve conflicts or undo instruction changes.
 
 Upgrading from RC.2? Previous approvals for MCP servers and skills do not cover global instructions. See [updates and recovery](docs/MIGRATION.md#shared-resources).
 
@@ -78,7 +84,8 @@ Upgrading from RC.2? Previous approvals for MCP servers and skills do not cover 
 | ↑ / ↓ | Move |
 | Enter / Space | Select, launch or confirm |
 | Esc / Tab | Go back or switch sections |
-| a / e / x | Add, edit or remove a registration |
+| a / e | Add or edit a workspace |
+| x | Remove a workspace from the list and keep its files |
 | f / w | Set the default or open a new window |
 | ? / r / q | Commands, refresh or quit |
 
@@ -92,10 +99,13 @@ codxs open
 codxs doctor
 ```
 
-`codxs open` uses the default workspace. `codxs run` prefers an explicit selection, then the closest project binding, then the default. See the [CLI and JSON reference](docs/CLI.md).
+- `codxs open` opens the default workspace and ignores project bindings.
+- `codxs run` uses an explicit selection first, then the closest project binding, then the default.
+
+See the [CLI and JSON reference](docs/CLI.md).
 
 ## License and credits
 
-Derived from [CodexM](https://github.com/iamcc30/codexm) under the [MIT license](LICENSE). See [third-party notices](THIRD-PARTY-NOTICES).
+CodXS stands for Codex eXtended Sessions. The project is derived from [CodexM](https://github.com/iamcc30/codexm) under the [MIT license](LICENSE). See [third-party notices](THIRD-PARTY-NOTICES).
 
 CodXS is an independent project with no official affiliation with OpenAI.

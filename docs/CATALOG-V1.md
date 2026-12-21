@@ -1,5 +1,7 @@
 # Shared catalog v1
 
+Use this reference if you’re writing a tool that reads or updates the local CodXS catalog.
+
 ## Integration boundaries
 
 The catalog is a local file contract. Each client reads, writes, locks and translates definitions and applies them to its own profiles. Clients need no shared service, RPC endpoint or profile registry. Each client owns its identities, project bindings, histories, credentials, trust decisions, model choices and permissions.

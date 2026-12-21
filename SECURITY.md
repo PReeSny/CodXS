@@ -1,6 +1,6 @@
 # Security
 
-Report vulnerabilities privately to the repository maintainer. Use a private security advisory if available. Include the version, Windows build and steps to reproduce with fictional accounts. Omit credentials, email addresses, registry files, terminal logs and screenshots from public reports.
+Please do not post vulnerability details in a public issue. On the repository’s **Security** tab, use **Report a vulnerability** if available. If you cannot find that option, ask the maintainer for a private reporting channel without disclosing the issue. Include the version, Windows build and steps to reproduce with fictional accounts. Omit credentials, email addresses, registry files, terminal logs and screenshots from public reports.
 
 ## Workspace data
 

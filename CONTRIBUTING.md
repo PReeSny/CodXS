@@ -2,6 +2,12 @@
 
 Use Windows amd64, Go 1.27.5, PowerShell 7.2 or later and Python 3.9 or later. Use fictional accounts, synthetic limits and temporary directories for tests. Keep credentials and session data out of issues and pull requests.
 
+## Reporting a bug
+
+You can report a bug without building CodXS. Include your CodXS version, Windows build, installation method and the shortest steps that reproduce the problem. Tell us what you expected and what happened instead. Use fictional accounts and leave out raw logs, credentials and personal paths.
+
+For security issues, follow the [private reporting guidance](SECURITY.md).
+
 ## Local checks
 
 From the repository root, run each check in a fresh PowerShell process. The test harness creates temporary homes and restricts PATH. It shares the host operating system. Keep external terminals and installed accounts out of these tests.
