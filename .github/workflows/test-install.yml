@@ -7,7 +7,7 @@ permissions: {}
 
 jobs:
   install:
-    name: CodXS RC.3 on ${{ matrix.shell }}
+    name: CodXS RC.4 on ${{ matrix.shell }}
     runs-on: windows-2025
     timeout-minutes: 15
     strategy:
@@ -45,9 +45,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Codex CLI version check failed.' }
 
           # Pin the public bootstrap before evaluating its exact text.
-          $expected = '04e58c428754a0265f01383f7520a12b11a8ab043a7fd223b9f12caf5f0ccb7f'
-          $binaryHash = 'ca86b9c5c293a451d13344210bad58f78dd41b74bd234bd2bd38a6341389ae26'
-          $setupHash = '20de46db63b81ec36d0ebfa328ac180faf544f5d7891660cb97c0c9c0f971a2c'
+          $expected = 'd11de750dd251e5347e840f238e812e56dc79611d1f9d202707f9975c6dfc5fe'
+          $binaryHash = 'e7da441371cda5f6f297d0f66c677ed223683f4b97d1caea99b83fa72c11bef1'
+          $setupHash = '31096884eeb12a9de34ef13593be1e96e74d0fdf1895587f58e9d07cefb1e912'
           $url = 'https://preesny.github.io/CodXS/install.ps1'
           $body = Invoke-RestMethod -Uri $url -UseBasicParsing -TimeoutSec 90
           if ($body -isnot [string]) { throw 'Expected PowerShell source text.' }
@@ -82,7 +82,7 @@ jobs:
           }
 
           $setup = Join-Path $env:RUNNER_TEMP 'codxs-release-install.ps1'
-          $release = 'https://github.com/PReeSny/CodXS/releases/download/v0.8.0-rc.3'
+          $release = 'https://github.com/PReeSny/CodXS/releases/download/v0.8.0-rc.4'
           Invoke-WebRequest -Uri "$release/install.ps1" -UseBasicParsing -OutFile $setup -TimeoutSec 90
           if ((Get-FileHash -LiteralPath $setup).Hash -ne $setupHash) {
               throw 'Unexpected release installer.'
