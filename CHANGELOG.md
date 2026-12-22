@@ -3,6 +3,7 @@
 ## 0.8.0-rc.4
 
 - You can open CodXS and use available workspaces even when another workspace is offline.
+- Profile and workspace lists flag incomplete results and return an error when every registered workspace is offline. Status checks report unavailable workspaces.
 - Resolving a conflict in global instructions keeps unrelated MCP server and skill conflicts visible. The result reflects the remaining choices.
 - Resizing the terminal during review keeps the selected action and destination in focus.
 - Shared Resources now shows when a sharing policy still needs review.

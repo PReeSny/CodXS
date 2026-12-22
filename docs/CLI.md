@@ -30,6 +30,21 @@ Use `codxs run --unmanaged --no-sharing --id ID -- ARGS` to skip both automatic 
 
 For individual queries, distinguish a missing CLI (codex_missing), an invalid path (codex_path_invalid), an incompatible executable (codex_incompatible) and an unconfigured portable copy (portable_unconfigured). Only authentication_failed and session_expired indicate an authentication problem. Retry communication_failed after checking connectivity. Missing quota data alone does not establish that a session expired.
 
+## Listing registrations
+
+`codxs list` prints a table. `codxs --json list` returns `data.profiles` and the saved `data.default`. Both `codxs workspace list` and `codxs --json workspace list` return JSON with `data.workspaces`.
+
+| Registry state | Exit | JSON v1 |
+| --- | --- | --- |
+| Empty or fully available | 0 | `ok=true`, `partial=false`. An empty registry returns an empty array. |
+| Some directories unavailable | 0 | `ok=true`, `partial=true`. The array contains available registrations. `data.failed` lists the omitted names. |
+| All registered directories unavailable | 1 | `ok=false`, `error=query_unavailable` |
+| Registry unreadable or invalid | 1 | `ok=false`, `error=conflict_or_unavailable` |
+
+Check `partial` before treating a successful inventory as complete. The JSON `code` matches the exit status. Failures omit `data` and `partial` and write the error code to stderr. Successful JSON queries leave stderr empty. Text listings report unavailable names on stderr. The saved default can be unavailable. Reconnect the original directories and list again to recover the same IDs.
+
+The text commands `status --all` and `daemon status` (with no profile or with `--all`) report unavailable names on stderr and return 1 if any directory could not be checked. The collective JSON queries `limits --all` and `identity --all` report individual lookup failures in `data.failed` even if every lookup fails.
+
 ## Limits and billing (v1)
 
 For `codxs --json limits --id ID` read `data`. For `--all` read each successful `data.profiles[NAME]`. Both transports project the same fields from `account/rateLimits/read` (Codex CLI 0.178.0, v2 GetAccountRateLimitsResponse).
