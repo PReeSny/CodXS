@@ -334,6 +334,12 @@ func (a *App) cmdRemove(args []string) int {
 	return 0
 }
 
+func (a *App) reportUnavailable(cfg *config.Config) {
+	for _, n := range cfg.Unavailable {
+		fmt.Fprintf(a.Err, "profile %s directory changed or unavailable\n", n)
+	}
+}
+
 func (a *App) cmdList(args []string) int {
 	fs := flag.NewFlagSet("list", flag.ContinueOnError)
 	fs.SetOutput(a.Err)
@@ -345,9 +351,7 @@ func (a *App) cmdList(args []string) int {
 	if err != nil {
 		return a.fail(err)
 	}
-	for _, n := range cfg.Unavailable {
-		fmt.Fprintf(a.Err, "profile %s directory changed or unavailable\n", n)
-	}
+	a.reportUnavailable(cfg)
 	names := config.SortedProfileNames(cfg)
 	if len(names) == 0 && len(cfg.Unavailable) > 0 {
 		return 1
@@ -652,6 +656,10 @@ func (a *App) cmdStatus(args []string) int {
 		return 2
 	}
 	overall := 0
+	if *all && len(cfg.Unavailable) > 0 {
+		a.reportUnavailable(cfg)
+		overall = 1
+	}
 	for _, name := range names {
 		p, ok := cfg.Profiles[name]
 		if !ok {

@@ -20,19 +20,18 @@ func (a *App) workspace(args []string) int {
 	if arity[op] != len(args) && !(op == "select" && len(args) == 3) {
 		return 2
 	}
-	err := a.workspaceTransaction(a.preview || op == "list" || op == "select", func(c *config.Config) error {
-		row := func(n string) object {
-			pr := c.Profiles[n]
-			return object{"name": n, "id": pr.ID, "display_name": pr.DisplayName, "group": pr.Group, "start_dir": pr.StartDir, "default": c.DefaultProfile == n}
+	if op == "list" {
+		c, err := config.LoadAvailable()
+		if err != nil || a.expectedID != "" && c.Profiles[a.selected].ID != a.expectedID {
+			return 1
 		}
-		if op == "list" {
-			rows := []object{}
-			for _, n := range config.SortedProfileNames(c) {
-				rows = append(rows, row(n))
-			}
-			a.result = object{"workspaces": rows}
-			return nil
+		rows := []object{}
+		for _, n := range config.SortedProfileNames(c) {
+			rows = append(rows, workspaceView(c, n))
 		}
+		return a.inventory(c, object{"workspaces": rows})
+	}
+	err := a.workspaceTransaction(a.preview || op == "select", func(c *config.Config) error {
 		n := args[1]
 		pr, ok := c.Profiles[n]
 		if !ok || op == "select" && len(args) == 3 && args[2] != pr.ID {
@@ -77,13 +76,18 @@ func (a *App) workspace(args []string) int {
 			}
 			c.Profiles[n] = pr
 		}
-		a.result = row(n)
+		a.result = workspaceView(c, n)
 		return nil
 	})
 	if err != nil {
 		return 1
 	}
 	return 0
+}
+
+func workspaceView(c *config.Config, n string) object {
+	pr := c.Profiles[n]
+	return object{"name": n, "id": pr.ID, "display_name": pr.DisplayName, "group": pr.Group, "start_dir": pr.StartDir, "default": c.DefaultProfile == n}
 }
 
 func setDefaultWorkspace(c *config.Config, name string) error {

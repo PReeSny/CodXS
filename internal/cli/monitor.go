@@ -89,11 +89,14 @@ func (a *App) cmdDaemonStatus(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	_, manager, names, err := a.daemonTargets(fs.Args(), *all, true)
+	cfg, manager, names, err := a.daemonTargets(fs.Args(), *all, true)
 	if err != nil {
 		return a.fail(err)
 	}
-	failed := false
+	failed := fs.NArg() == 0 && len(cfg.Unavailable) > 0
+	if failed {
+		a.reportUnavailable(cfg)
+	}
 	for _, name := range names {
 		health := manager.Status(context.Background(), name)
 		state := "stopped"

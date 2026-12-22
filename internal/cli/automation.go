@@ -379,7 +379,15 @@ func (a *App) perform(op string, args []string) int {
 	for _, name := range config.SortedProfileNames(c) {
 		profiles = append(profiles, view(name, c.Profiles[name]))
 	}
-	result := object{"profiles": profiles, "default": c.DefaultProfile}
+	return a.inventory(c, object{"profiles": profiles, "default": c.DefaultProfile})
+}
+
+// A readable but empty registry is distinct from one with only offline homes.
+func (a *App) inventory(c *config.Config, result object) int {
+	if len(c.Unavailable) > 0 && len(c.Profiles) == 0 {
+		a.reason = "query_unavailable"
+		return 1
+	}
 	if len(c.Unavailable) > 0 {
 		result["failed"] = c.Unavailable
 	}
